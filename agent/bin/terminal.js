@@ -10,6 +10,8 @@
  *   dotrino-terminal … --machine <id|nombre>   lo mismo (abrir, attach, ls, kill) en otra máquina
  *   dotrino-terminal run [--machine <m>] -- <orden>   una orden suelta: su salida y su código, sin consola
  *   dotrino-terminal note [texto]              la nota de esta consola (de qué va): la lee o la cambia
+ *   dotrino-terminal send [--file f] [texto]   le manda algo a tus otros aparatos (el messenger)
+ *   dotrino-terminal inbox [--wait]            lo que te contestaron desde ellos
  *   dotrino-terminal profiles [--json]         los perfiles de esta máquina (enlazados o no)
  *   dotrino-terminal link [--name <n>]         enlaza un perfil con tu bóveda
  *   dotrino-terminal rename <perfil> [nuevo]   renombra un perfil (para su agente si corre)
@@ -98,6 +100,15 @@ if (args.includes('-h') || args.includes('--help')) {
   dotrino-terminal note --title <texto>      pone el TÍTULO de la consola en vez del de la shell
                                              (solo o junto a --task); --title '' devuelve el de la shell
                                              (--id <id> para otra consola; --json para leerla una máquina)
+  dotrino-terminal send [--to <aparato>] [--file <ruta>] [texto…]
+                                             le manda a tus otros aparatos (el messenger del
+                                             teléfono) un texto y, si quieres, un archivo: audio,
+                                             vídeo, imagen… hasta 8 MB. --to elige uno por su
+                                             nombre en el acta; --devices los lista; --wait espera
+                                             el acuse; «-» lee el texto de la entrada estándar
+  dotrino-terminal inbox [--wait [s]] [--since <id>] [--json]
+                                             lo que te contestaron desde tus aparatos; --wait espera
+                                             a lo siguiente que llegue (300 s si no dices cuánto)
   dotrino-terminal profiles [--json]         los perfiles de esta máquina
   dotrino-terminal link [--name <n>]         enlaza un perfil con tu bóveda
   dotrino-terminal rename <perfil> [nuevo]   renombra un perfil (para su agente: cierra sus consolas)
@@ -149,6 +160,15 @@ Cerrar la ventana no cierra la consola: sigue abierta y se retoma después.`, `u
   dotrino-terminal note --title <text>       set the console's TITLE instead of the shell's (alone
                                              or with --task); --title '' gives the shell's back
                                              (--id <id> for another console; --json for a machine to read)
+  dotrino-terminal send [--to <device>] [--file <path>] [text…]
+                                             send your other devices (the messenger on your phone)
+                                             a text and, if you want, a file: audio, video,
+                                             image… up to 8 MB. --to picks one by its name in the
+                                             record; --devices lists them; --wait waits for the
+                                             receipt; "-" reads the text from standard input
+  dotrino-terminal inbox [--wait [s]] [--since <id>] [--json]
+                                             what your devices answered; --wait waits for the next
+                                             one to arrive (300 s unless you say how long)
   dotrino-terminal profiles [--json]         this machine's profiles
   dotrino-terminal link [--name <n>]         link a profile with your vault
   dotrino-terminal rename <profile> [new]    rename a profile (stops its agent: closes its consoles)
@@ -948,6 +968,101 @@ async function note () {
   }
 }
 
+/**
+ * La conexión al agente del perfil de ESTA consola (o el que digan `--dir`/`--name`), para las
+ * órdenes que no abren consola. Sin agente no hay quién mande: se dice.
+ * @returns {Promise<Conn>}
+ */
+async function ownConn () {
+  const dir = opt('--dir') || (opt('--name') ? dataDir(opt('--name')) : process.env.DOTRINO_TERMINAL_PROFILE_DIR || dataDir())
+  try { return await connectLocal(dir) } catch (e) {
+    if (/** @type {Thrown} */ (e).code !== 'ENOAGENT') throw e
+    return die(t('el agente de este perfil no está corriendo.', 'this profile\'s agent is not running.'))
+  }
+}
+
+/**
+ * Una orden `own-*` y su respuesta. Un agente anterior a la 0.58 no la conoce y calla: se dice.
+ * @param {Conn} conn @param {object} msg @param {string} type @param {number} [ms]
+ * @returns {Promise<any>}
+ */
+async function ownRequest (conn, msg, type, ms = 30_000) {
+  const r = await Promise.race([request(conn, msg, type), new Promise((resolve) => setTimeout(() => resolve(null), ms))])
+  if (!r) die(t('el agente no contestó. Si es anterior a la 0.58.0 no sabe mandar a tus aparatos: actualízalo y reinícialo.', 'the agent did not answer. If it predates 0.58.0 it cannot send to your devices: update and restart it.'))
+  if (r.type === 'fail') die(`dotrino-terminal: ${r.message} (${r.code})`)
+  return r
+}
+
+/** Las banderas de `send` que llevan valor (lo demás es el texto). */
+const SEND_VALUED = new Set(['--to', '--file', '--mime', '--dir', '--name'])
+
+/** `dotrino-terminal send`: un texto y, si se quiere, un archivo a tus otros aparatos. */
+async function sendOwnCmd () {
+  const conn = await ownConn()
+  if (args.includes('--devices')) {
+    const r = await ownRequest(conn, { type: 'own-devices' }, 'own-devices')
+    conn.close()
+    if (args.includes('--json')) { console.log(JSON.stringify(r.list, null, 2)); return }
+    if (!r.list.length) { console.log(t('no hay otros aparatos en tu acta.', 'there are no other devices in your record.')); return }
+    for (const d of r.list) console.log(d.label || d.pub.slice(0, 40))
+    return
+  }
+  /** @type {string[]} */
+  const words = []
+  const flags = new Set([...SEND_VALUED, '--wait', '--json', '--devices'])
+  for (let i = 1; i < args.length; i++) {
+    if (SEND_VALUED.has(args[i])) { i++; continue }
+    if (args[i].startsWith('--') && !flags.has(args[i])) die(t(`no conozco ${args[i]}: no se mandó nada.`, `unknown option ${args[i]}: nothing was sent.`))
+    if (!args[i].startsWith('--')) words.push(args[i])
+  }
+  const text = words.length === 1 && words[0] === '-' ? fs.readFileSync(0, 'utf8').replace(/\n+$/, '') : words.join(' ')
+  const file = opt('--file')
+  if (!text && !file) die(t('no hay nada que mandar: dotrino-terminal send [--file <ruta>] [texto]', 'nothing to send: dotrino-terminal send [--file <path>] [text]'))
+  const r = await ownRequest(conn, {
+    type: 'own-send', text, ...(file ? { path: path.resolve(file) } : {}),
+    ...(opt('--to') ? { to: opt('--to') } : {}), ...(opt('--mime') ? { mime: opt('--mime') } : {})
+  }, 'own-sent', 120_000)
+  /** @type {string[]} */
+  let by = []
+  if (args.includes('--wait')) {
+    // El acuse llega cuando el aparato lo abrió; si está apagado, cuando se encienda. Se espera un rato.
+    const until = Date.now() + 60_000
+    while (Date.now() < until && by.length < r.sentTo.length) {
+      await new Promise((resolve) => setTimeout(resolve, 1000))
+      by = (await ownRequest(conn, { type: 'own-acked', id: r.id }, 'own-acked')).by
+    }
+  }
+  conn.close()
+  if (args.includes('--json')) { console.log(JSON.stringify({ ...r, ...(args.includes('--wait') ? { acked: by } : {}) }, null, 2)); return }
+  /** @param {{ pub: string, label: string | null }} d */
+  const name = (d) => d.label || d.pub.slice(0, 24)
+  console.log(t(`enviado a: ${r.sentTo.map(name).join(', ')}`, `sent to: ${r.sentTo.map(name).join(', ')}`))
+  for (const f of r.failed) console.error(t(`no salió para ${name(f)}: ${f.error} (${f.code})`, `not sent to ${name(f)}: ${f.error} (${f.code})`))
+  if (args.includes('--wait')) {
+    const got = r.sentTo.filter((/** @type {{ pub: string }} */ d) => by.includes(d.pub))
+    console.log(got.length
+      ? t(`recibido en: ${got.map(name).join(', ')}`, `received on: ${got.map(name).join(', ')}`)
+      : t('ningún aparato lo acusó en 60 s (espera en la cola del proxio 24 h).', 'no device acknowledged it within 60 s (it waits in the proxy queue for 24 h).'))
+  }
+}
+
+/** `dotrino-terminal inbox`: lo que te contestaron desde tus aparatos. */
+async function inboxCmd () {
+  const conn = await ownConn()
+  const i = args.indexOf('--wait')
+  const secs = i >= 0 ? (Number(args[i + 1]) > 0 ? Number(args[i + 1]) : 300) : 0
+  const r = await ownRequest(conn, { type: 'own-inbox', since: opt('--since') ?? null, waitMs: secs * 1000 }, 'own-inbox', secs * 1000 + 30_000)
+  conn.close()
+  if (args.includes('--json')) { console.log(JSON.stringify(r.list, null, 2)); return }
+  if (!r.list.length) { if (!secs) console.log(t('no hay mensajes.', 'no messages.')); return }
+  for (const m of r.list) {
+    const when = new Date(m.ts).toLocaleString()
+    console.log(`[${when}] ${m.device || m.from.slice(0, 24)} (${m.id}):`)
+    if (m.text) console.log('  ' + m.text.split('\n').join('\n  '))
+    if (m.file) console.log(`  📎 ${m.file.name} (${m.file.mime}, ${m.file.size} B) → ${m.file.path}`)
+  }
+}
+
 /** Ctrl+V: con una imagen copiada y la consola en otra máquina, se sube la imagen. */
 const PASTE_KEY = '\x16'
 /** Los fallos que contesta la máquina a una subida: son de la subida, no cierran la ventana. */
@@ -1275,6 +1390,8 @@ try {
   if (cmd === 'restart') { await restart(); process.exit(0) }
   if (cmd === 'service') { await service(); process.exit(0) }
   if (cmd === 'note') { await note(); process.exit(0) }
+  if (cmd === 'send') { await sendOwnCmd(); process.exit(0) }
+  if (cmd === 'inbox') { await inboxCmd(); process.exit(0) }
   const dir = opt('--dir') || dataDir(opt('--name'))
   if (cmd === 'open' || cmd === 'attach') captureEarly()
   const conn = await agent(dir)

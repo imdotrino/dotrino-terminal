@@ -82,12 +82,19 @@ declare module '@dotrino/remote-agent/agent' {
     /** Espera a que abra el canal directo, como mucho `ms`. */
     whenDirect (ms?: number): Promise<boolean>
   }
+  /** Un archivo entre aparatos de la cuenta (remote-agent ≥ 0.41.0, own.js). */
+  export interface OwnFile { name: string, mime: string, data: Uint8Array, w?: number, h?: number }
+  /** Lo que llega de otro aparato de la cuenta, ya autenticado contra el acta. */
+  export interface OwnMessage { id: string, from: string, label: string | null, text: string, ts: number, file: OwnFile | null, queued: boolean }
+  export interface OwnDevice { pub: string, label: string | null }
   export interface RemoteAgent {
     machine: string
     machineId: string
     master: string
     client: import('@dotrino/proxy-client').WebSocketProxyClient
     reportIncident (i: { kind: string, about: string, tries: number }): Promise<{ id: string | null, approvers: number, blocked: boolean }>
+    sendOwn (msg: { text?: string, file?: OwnFile | null, to?: string | null }): Promise<{ id: string, sentTo: OwnDevice[], failed: Array<OwnDevice & { code: string, error: string }> }>
+    ownDevices (): OwnDevice[]
     close (): void
   }
   export function startRemoteAgent (opts?: {
@@ -101,6 +108,8 @@ declare module '@dotrino/remote-agent/agent' {
     product?: string
     version?: string
     needs?: string[]
+    onOwnMessage?: (m: OwnMessage) => void
+    onOwnAck?: (id: string, from: string) => void
   }): Promise<RemoteAgent>
 }
 

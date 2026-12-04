@@ -132,6 +132,31 @@ mensaje, otro apunta qué herramientas se usan y el tercero no deja terminar un 
 vieja. `dotrino-terminal claude` los pone en `~/.claude` y los engancha en su `settings.json` sin
 tocar lo demás (`claude.js`); `--off` quita exactamente eso. Fuera de una consola no hacen nada.
 
+## Mandarle algo a tus otros aparatos (`send` / `inbox`, 0.58.0)
+
+Lo que corre en una consola —Claude, un script— le manda a tu teléfono un texto, un audio, un
+vídeo o cualquier archivo de hasta 8 MB, y lee lo que contestes. En el **messenger** sale como una
+conversación con esta máquina, con su nombre del acta, y se reproduce dentro del chat.
+
+```bash
+dotrino-terminal send --file /tmp/preview.mp4 "Vista previa"   # a todos tus aparatos
+dotrino-terminal send --to "Teléfono" "¿Sigo?"                 # a uno, por su nombre en el acta
+dotrino-terminal send --devices                                # a quién se puede mandar
+dotrino-terminal inbox --wait 600                              # espera tu respuesta
+```
+
+- Lo hace la parte remota del agente (`sendOwn` de `@dotrino/remote-agent` ≥ 0.41.0): quién es quién
+  lo dice el acta, va sellado de punta a punta y, con el aparato apagado, espera 24 h en el proxio.
+  Sin enlace con la bóveda: `not-linked`.
+- La bandeja vive en memoria (reiniciar el agente la vacía). Los archivos que contestas se guardan en
+  `inbox/` dentro de la carpeta del perfil y se borran solos a los 7 días.
+- `dotrino-terminal claude` pone también el skill `dotrino-terminal-send`, para que Claude Code sepa
+  usarlo.
+
+Protocolo del socket local: `{ type:'own-send', text, path?, to?, mime? }` → `{ type:'own-sent', id, sentTo, failed }`;
+`{ type:'own-inbox', since?, waitMs? }` → `{ type:'own-inbox', list }`; `{ type:'own-acked', id }`;
+`{ type:'own-devices' }` (`own.js`).
+
 ## Imágenes desde otro aparato
 
 Desde el teléfono o el navegador se puede adjuntar una imagen a la consola: viaja por la sesión

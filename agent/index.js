@@ -45,6 +45,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { createRequire } from 'node:module'
 import { startRemoteAgent } from '@dotrino/remote-agent/agent'
+import { makeInbox, readForSend } from './own.js'
 import { dataDir, loadLink, LABEL } from './link.js'
 import { listTransports, netReport } from '@dotrino/proxy-client'
 import { shortId } from './far.js'
@@ -346,12 +347,51 @@ export async function netOf (far) {
 }
 
 /**
+ * @typedef {{ inbox: ReturnType<typeof makeInbox>, remote: () => import('@dotrino/remote-agent/agent').RemoteAgent | null }} OwnDeps
+ */
+
+/**
+ * Las órdenes de `dotrino-terminal send` / `inbox` (own.js): mandar a tus otros aparatos y leer
+ * lo que contestan. Devuelve true si el mensaje era una de ellas.
+ * @param {SessionLike} session @param {any} msg @param {OwnDeps | null} own
+ */
+function serveOwn (session, msg, own) {
+  if (typeof msg.type !== 'string' || !msg.type.startsWith('own-')) return false
+  /** @param {{ code?: string, message?: string }} e */
+  const failed = (e) => session.send({ type: 'fail', code: e.code || 'own-error', message: e.message || String(e) })
+  const remote = own?.remote() || null
+  if (!own || (!remote && msg.type !== 'own-inbox')) {
+    failed(Object.assign(new Error('this machine is not linked to a vault, or its remote side is not up yet: there is nobody to send to'), { code: 'not-linked' }))
+    return true
+  }
+  if (msg.type === 'own-devices') { session.send({ type: 'own-devices', list: remote?.ownDevices() || [] }); return true }
+  if (msg.type === 'own-send') {
+    (async () => {
+      const file = msg.path ? readForSend(msg.path, typeof msg.mime === 'string' ? msg.mime : null) : null
+      const r = await /** @type {import('@dotrino/remote-agent/agent').RemoteAgent} */ (remote).sendOwn({
+        text: typeof msg.text === 'string' ? msg.text : '', file, to: typeof msg.to === 'string' && msg.to ? msg.to : null
+      })
+      session.send({ type: 'own-sent', ...r })
+    })().catch(failed)
+    return true
+  }
+  if (msg.type === 'own-acked') { session.send({ type: 'own-acked', id: msg.id, by: own.inbox.acked(String(msg.id || '')) }); return true }
+  if (msg.type === 'own-inbox') {
+    own.inbox.read({ since: msg.since ?? null, waitMs: Number(msg.waitMs) || 0 })
+      .then((list) => session.send({ type: 'own-inbox', list })).catch(failed)
+    return true
+  }
+  failed(Object.assign(new Error(`unknown order ${msg.type}`), { code: 'bad-request' }))
+  return true
+}
+
+/**
  * @param {SessionLike} session
  * @param {ConsoleHub} hub
  * @param {Far} far
- * @param {{ uploadsDir?: string | null }} [opts]
+ * @param {{ uploadsDir?: string | null, own?: OwnDeps | null }} [opts]
  */
-export function serveLocal (session, hub, far, { uploadsDir = null } = {}) {
+export function serveLocal (session, hub, far, { uploadsDir = null, own = null } = {}) {
   /** @type {Record<'message' | 'close', ((msg?: any) => void)[]>} */
   const h = { message: [], close: [] }
   /** @type {SessionLike} */
@@ -362,6 +402,7 @@ export function serveLocal (session, hub, far, { uploadsDir = null } = {}) {
   let mode = null
   session.on('message', (msg) => {
     if (!msg || typeof msg !== 'object') return
+    if (mode !== 'far' && serveOwn(session, msg, own)) return
     if (mode !== 'far' && msg.type === 'machines') { far.list().then((list) => session.send({ type: 'machines', list })).catch(failed); return }
     if (mode !== 'far' && msg.type === 'net') { netOf(far).then((r) => session.send({ type: 'net', ...r })).catch(failed); return }
     if (mode !== 'far' && msg.type === 'far') { far.send(msg.machine, msg.msg).catch(failed); return }
@@ -412,7 +453,10 @@ export async function startAgent (opts = {}) {
   // Las consolas de las otras máquinas de la cuenta, para las ventanas de esta (far.js).
   const far = makeFar({ dir, loadLink: () => loadLink(dir), kind: LABEL })
   const uploadsDir = path.join(dir, 'uploads')
-  const local = await listenLocal({ dir, serve: (session) => serveLocal(session, hub, far, { uploadsDir }) })
+  // Lo que le contestan tus otros aparatos (own.js), en memoria; sus archivos, en `inbox/`.
+  const inbox = makeInbox(path.join(dir, 'inbox'))
+  const own = { inbox, remote: () => remote }
+  const local = await listenLocal({ dir, serve: (session) => serveLocal(session, hub, far, { uploadsDir, own }) })
   let stopped = false
   const startRemote = () => startRemoteAgent({
     label: LABEL,
@@ -424,7 +468,11 @@ export async function startAgent (opts = {}) {
     quiet: opts.quiet,
     sessionTtlMs: SESSION_IDLE_MS,
     onRevoked: () => { hub.killAll(); opts.onRevoked?.() },
-    onSession: (session) => serveSession(session, hub, { origin: 'remote', gate, uploadsDir })
+    onSession: (session) => serveSession(session, hub, { origin: 'remote', gate, uploadsDir }),
+    onOwnMessage: (m) => {
+      try { inbox.add(m) } catch (e) { console.error('[terminal-agent] could not keep a message from', m.label || m.from.slice(0, 24), '-', /** @type {Thrown} */ (e).message) }
+    },
+    onOwnAck: (id, from) => inbox.ack(id, from)
   })
   /** @type {ReturnType<typeof setInterval> | null} */
   let watcher = null

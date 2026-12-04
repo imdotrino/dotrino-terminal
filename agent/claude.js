@@ -2,7 +2,8 @@
  * claude.js — que Claude Code mantenga al día la tarjeta «de qué va» de su consola.
  *
  * `dotrino-terminal claude` deja en la carpeta de Claude Code del usuario (`~/.claude`):
- *   · el skill `dotrino-terminal-note` (cómo se usa `dotrino-terminal note --task`);
+ *   · el skill `dotrino-terminal-note` (cómo se usa `dotrino-terminal note --task`) y el skill
+ *     `dotrino-terminal-send` (mandarle al teléfono un texto, un audio o un vídeo, y leer la respuesta);
  *   · tres hooks, y sus entradas en `settings.json`: uno recuerda la tarjeta en cada mensaje, otro
  *     apunta qué herramientas se usan, y el tercero no deja terminar un turno con la tarjeta vieja.
  * `--off` quita exactamente eso. Fuera de una consola de Dotrino Terminal los hooks no hacen nada.
@@ -16,6 +17,8 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 export const SKILL = 'dotrino-terminal-note'
+/** Todos los skills que se ponen: la tarjeta y mandar a tus aparatos (`dotrino-terminal send`). */
+export const SKILLS = [SKILL, 'dotrino-terminal-send']
 /** Cada hook: su archivo y el evento de Claude Code en que corre. */
 export const HOOKS = [
   { file: 'terminal-note.sh', event: 'UserPromptSubmit' },
@@ -84,7 +87,7 @@ export function claudeStatus ({ home = os.homedir() } = {}) {
   try { settings = readSettings(path.join(dir, 'settings.json')) } catch (_) {}
   const commands = Object.values(settings.hooks || {}).flat().flatMap((g) => g?.hooks || []).map((h) => h?.command)
   return {
-    skill: fs.existsSync(path.join(dir, 'skills', SKILL, 'SKILL.md')),
+    skill: SKILLS.every((k) => fs.existsSync(path.join(dir, 'skills', k, 'SKILL.md'))),
     hooks: HOOKS.filter((h) => fs.existsSync(path.join(dir, 'hooks', h.file))).map((h) => h.file),
     wired: HOOKS.filter((h) => commands.some((c) => runs(c, h.file))).map((h) => h.file),
   }
@@ -123,7 +126,7 @@ export function configureClaude ({ off = false, home = os.homedir(), from = sour
   let filesChanged = false
   if (off) {
     for (const h of HOOKS) { const f = path.join(hooksDir, h.file); if (fs.existsSync(f)) { fs.rmSync(f); filesChanged = true } }
-    if (fs.existsSync(skillDir)) { fs.rmSync(skillDir, { recursive: true }); filesChanged = true }
+    for (const k of SKILLS) { const d = path.join(dir, 'skills', k); if (fs.existsSync(d)) { fs.rmSync(d, { recursive: true }); filesChanged = true } }
   } else {
     /** @type {(src: string, dest: string, mode: number) => void} */
     const put = (src, dest, mode) => {
@@ -134,7 +137,7 @@ export function configureClaude ({ off = false, home = os.homedir(), from = sour
       fs.chmodSync(dest, mode)
       filesChanged = true
     }
-    put(path.join(from, SKILL, 'SKILL.md'), path.join(skillDir, 'SKILL.md'), 0o644)
+    for (const k of SKILLS) put(path.join(from, k, 'SKILL.md'), path.join(dir, 'skills', k, 'SKILL.md'), 0o644)
     for (const h of HOOKS) put(path.join(from, 'hooks', h.file), path.join(hooksDir, h.file), 0o755)
   }
   if (settingsChanged) {
