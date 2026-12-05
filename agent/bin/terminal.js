@@ -103,9 +103,11 @@ if (args.includes('-h') || args.includes('--help')) {
   dotrino-terminal send [--to <aparato>] [--file <ruta>] [texto…]
                                              le manda a tus otros aparatos (el messenger del
                                              teléfono) un texto y, si quieres, un archivo: audio,
-                                             vídeo, imagen… hasta 8 MB. --to elige uno por su
-                                             nombre en el acta; --devices los lista; --wait espera
-                                             el acuse; «-» lee el texto de la entrada estándar
+                                             vídeo, imagen… (tope: 8 MB si el aparato está
+                                             apagado, 25 MB por el proxio, sin tope en directo);
+                                             --to elige uno por su nombre en el acta; --devices
+                                             los lista; --wait espera el acuse; «-» lee el texto
+                                             de la entrada estándar
   dotrino-terminal inbox [--wait [s]] [--since <id>] [--json]
                                              lo que te contestaron desde tus aparatos; --wait espera
                                              a lo siguiente que llegue (300 s si no dices cuánto)
@@ -163,9 +165,11 @@ Cerrar la ventana no cierra la consola: sigue abierta y se retoma después.`, `u
   dotrino-terminal send [--to <device>] [--file <path>] [text…]
                                              send your other devices (the messenger on your phone)
                                              a text and, if you want, a file: audio, video,
-                                             image… up to 8 MB. --to picks one by its name in the
-                                             record; --devices lists them; --wait waits for the
-                                             receipt; "-" reads the text from standard input
+                                             image… (most: 8 MB if the device is off, 25 MB
+                                             through the proxy, no limit direct); --to picks one
+                                             by its name in the record; --devices lists them;
+                                             --wait waits for the receipt; "-" reads the text from
+                                             standard input
   dotrino-terminal inbox [--wait [s]] [--since <id>] [--json]
                                              what your devices answered; --wait waits for the next
                                              one to arrive (300 s unless you say how long)
@@ -1018,10 +1022,13 @@ async function sendOwnCmd () {
   const text = words.length === 1 && words[0] === '-' ? fs.readFileSync(0, 'utf8').replace(/\n+$/, '') : words.join(' ')
   const file = opt('--file')
   if (!text && !file) die(t('no hay nada que mandar: dotrino-terminal send [--file <ruta>] [texto]', 'nothing to send: dotrino-terminal send [--file <path>] [text]'))
+  // Un archivo grande tarda en salir (25 MB por el proxio, o lo que sea por el canal directo): la
+  // espera crece con él, ~100 KB/s. Si el archivo no existe, la máquina dice `no-file`.
+  const fileSize = file && fs.existsSync(path.resolve(file)) ? fs.statSync(path.resolve(file)).size : 0
   const r = await ownRequest(conn, {
     type: 'own-send', text, ...(file ? { path: path.resolve(file) } : {}),
     ...(opt('--to') ? { to: opt('--to') } : {}), ...(opt('--mime') ? { mime: opt('--mime') } : {})
-  }, 'own-sent', 120_000)
+  }, 'own-sent', 120_000 + Math.ceil(fileSize / 100_000) * 1000)
   /** @type {string[]} */
   let by = []
   if (args.includes('--wait')) {

@@ -7,7 +7,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { makeInbox, readForSend, mimeOf, cleanName, SEND_MAX, pruneInbox, INBOX_KEEP_MS } from '../own.js'
+import { makeInbox, readForSend, mimeOf, cleanName, pruneInbox, INBOX_KEEP_MS } from '../own.js'
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'own-'))
 
@@ -23,7 +23,7 @@ test('un nombre sin rutas ni controles', () => {
   assert.equal(cleanName('..'), 'archivo')
 })
 
-test('readForSend: ruta absoluta, archivo normal, no vacío y hasta 8 MB', () => {
+test('readForSend: ruta absoluta, archivo normal y no vacío; el tamaño lo decide el camino', () => {
   const d = tmp()
   const f = path.join(d, 'a.mp3')
   fs.writeFileSync(f, Buffer.from([1, 2, 3]))
@@ -35,8 +35,8 @@ test('readForSend: ruta absoluta, archivo normal, no vacío y hasta 8 MB', () =>
   assert.throws(() => readForSend(path.join(d, 'no')), (e) => e.code === 'no-file')
   const empty = path.join(d, 'e.txt'); fs.writeFileSync(empty, '')
   assert.throws(() => readForSend(empty), (e) => e.code === 'empty-file')
-  const big = path.join(d, 'big.bin'); fs.writeFileSync(big, Buffer.alloc(SEND_MAX + 1))
-  assert.throws(() => readForSend(big), (e) => e.code === 'too-big')
+  const big = path.join(d, 'big.bin'); fs.writeFileSync(big, Buffer.alloc(9 * 1024 * 1024))
+  assert.equal(readForSend(big).data.length, 9 * 1024 * 1024)
 })
 
 test('la bandeja guarda el archivo, no repite y lee desde un id', async () => {

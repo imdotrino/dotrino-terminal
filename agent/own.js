@@ -15,8 +15,6 @@ import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
 
-/** Lo más que pesa un archivo: lo que cabe en la cola del proxio si el aparato está apagado. */
-export const SEND_MAX = 8 * 1024 * 1024
 /** Lo que se recuerda de la bandeja. */
 export const INBOX_MAX = 200
 /** Lo que se guarda un archivo recibido. */
@@ -49,7 +47,9 @@ export function cleanName (name) {
 }
 
 /**
- * Lee el archivo que se va a mandar. Solo archivos normales y hasta `SEND_MAX`.
+ * Lee el archivo que se va a mandar. Solo archivos normales. El tamaño no se mira aquí: el tope
+ * es del camino, y lo pone `@dotrino/proxy-client` al mandar (8 MB si espera en la cola, 25 MB
+ * por el proxio en vivo, sin tope por el canal directo).
  * @param {string} file ruta absoluta
  * @param {string | null} [mime]
  */
@@ -59,7 +59,6 @@ export function readForSend (file, mime = null) {
   try { st = fs.statSync(file) } catch (e) { throw fail('no-file', `send: ${file}: ${/** @type {Error} */ (e).message}`) }
   if (!st.isFile()) throw fail('not-file', `send: ${file} is not a regular file`)
   if (st.size === 0) throw fail('empty-file', `send: ${file} is empty`)
-  if (st.size > SEND_MAX) throw fail('too-big', `send: ${file} is ${st.size} bytes; the most is ${SEND_MAX} (what waits in the proxy while the device is off)`)
   return { name: cleanName(path.basename(file)), mime: mime || mimeOf(file), data: new Uint8Array(fs.readFileSync(file)) }
 }
 
