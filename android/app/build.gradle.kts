@@ -39,7 +39,7 @@ android {
         applicationId = "com.dotrino.terminal"
         minSdk = 31
         targetSdk = 36
-        versionCode = 58
+        versionCode = 59
         versionName = "0.15.1"
     }
 
