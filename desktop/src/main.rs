@@ -849,7 +849,8 @@ enum Notice {
     /// dotrino-terminal se actualizó y hay agentes que siguen con la versión anterior: para usar
     /// la nueva hay que pararlos, y eso cierra todas sus terminales.
     Agents(Stale),
-    /// Un enlace o una ruta que no se pudo abrir, y por qué.
+    /// Un enlace o una ruta que no se pudo abrir, y por qué. Nunca se guarda en `App::notice`:
+    /// vive en `Win::link_error` y solo se pinta en su ventana.
     Link(String),
 }
 
@@ -988,6 +989,10 @@ struct Win {
     /// como pide XFCE a un emulador de terminal.
     command: Option<Vec<String>>,
     mode: Mode,
+    /// Un enlace o una ruta de ESTA ventana que no se pudo abrir, y por qué. Va por ventana y no
+    /// en `App::notice`: ese aviso lo pintan todas las ventanas, y el fallo de un clic solo
+    /// importa en la que se hizo.
+    link_error: Option<String>,
     term: Option<iced_term::Terminal>,
     title: String,
     error: Option<String>,
@@ -1144,6 +1149,8 @@ enum Message {
     UpdatesChecked(Option<Vec<String>>),
     /// El aviso: «Después».
     NoticeLater,
+    /// Cerrar el aviso de un enlace que no se pudo abrir en esa ventana.
+    LinkClose(window::Id),
     /// El aviso: actualizar ahora, en esta ventana.
     NoticeUpdate(window::Id),
     /// El aviso tras actualizar: reiniciar la app con la versión nueva.
@@ -1908,7 +1915,7 @@ impl App {
         });
         self.next_tag += 1;
         let tag = format!("desktop-{}-{}", std::process::id(), self.next_tag);
-        self.windows.insert(id, Win { profile, machine: machine.clone(), cwd, command, mode: Mode::Console, term: None, took_size: None, title: String::new(), error: None, tag, attach: attach.clone(), pending: None, reopening: false, showing: attach, sidebar: true, sidebar_collapsed: true, view: machine, note_edit: None, task_read: None, note_read: None, about_folded: about_folded(), panel: PanelScroll::default() });
+        self.windows.insert(id, Win { profile, machine: machine.clone(), cwd, command, mode: Mode::Console, link_error: None, term: None, took_size: None, title: String::new(), error: None, tag, attach: attach.clone(), pending: None, reopening: false, showing: attach, sidebar: true, sidebar_collapsed: true, view: machine, note_edit: None, task_read: None, note_read: None, about_folded: about_folded(), panel: PanelScroll::default() });
         self.start(id, Mode::Console);
         (id, task.map(Message::Opened))
     }
@@ -2867,6 +2874,12 @@ impl App {
                 }
                 Task::none()
             }
+            Message::LinkClose(id) => {
+                if let Some(w) = self.windows.get_mut(&id) {
+                    w.link_error = None;
+                }
+                self.focus(id)
+            }
             Message::NoticeLater => {
                 // Lo que se deja para después es el aviso a la vista; detrás puede esperar el
                 // de los agentes, que va el último.
@@ -3011,7 +3024,9 @@ impl App {
             Message::OpenLink(id, link, folder) => {
                 self.clear_stray_selection(id);
                 if let Err(why) = self.open_link(id, &link, folder) {
-                    self.notice = Some(Notice::Link(why));
+                    if let Some(w) = self.windows.get_mut(&id) {
+                        w.link_error = Some(why);
+                    }
                 }
                 self.focus(id)
             }
@@ -3696,8 +3711,12 @@ impl App {
             }
             None => iced::widget::stack![all, space()].into(),
         };
-        match &self.notice {
+        let all: Element<'_, Message> = match &self.notice {
             Some(n) => iced::widget::stack![all, self.notice_card(id, n)].into(),
+            None => iced::widget::stack![all, space()].into(),
+        };
+        match self.windows.get(&id).and_then(|w| w.link_error.clone()) {
+            Some(why) => iced::widget::stack![all, self.notice_card(id, &Notice::Link(why))].into(),
             None => iced::widget::stack![all, space()].into(),
         }
     }
@@ -3734,6 +3753,7 @@ impl App {
 
     /// El aviso sobre la ventana: qué pasa y dos botones (hacerlo ahora, o después).
     fn notice_card<'a>(&'a self, id: window::Id, notice: &Notice) -> Element<'a, Message> {
+        let close = if matches!(notice, Notice::Link(_)) { Message::LinkClose(id) } else { Message::NoticeLater };
         let (title, lines, go) = match notice {
             Notice::Offer(lines) => (
                 t("Hay una versión nueva", "There is a new version"),
@@ -3769,7 +3789,7 @@ impl App {
                 button(text(t("Después", "Later")).size(13)).padding([6, 12]).style(menu_button).on_press(Message::NoticeLater),
                 button(text(go).size(13)).padding([6, 12]).on_press(go_msg),
             ],
-            None => row![button(text(t("Cerrar", "Close")).size(13)).padding([6, 12]).on_press(Message::NoticeLater)],
+            None => row![button(text(t("Cerrar", "Close")).size(13)).padding([6, 12]).on_press(close)],
         }
         .spacing(8);
         let card = container(column![body, container(buttons).width(Length::Fill).align_x(iced::alignment::Horizontal::Right)].spacing(14))
