@@ -1,7 +1,7 @@
 {
   "name": "dotrino-terminal",
   "private": true,
-  "version": "0.16.0",
+  "version": "0.17.0",
   "type": "module",
   "description": "Terminal del ecosistema Dotrino: abre una shell en tu máquina (la del vault) desde el navegador; solo tu dispositivo enlazado puede, cifrado punto a punto.",
   "scripts": {
@@ -12,12 +12,12 @@
     "test": "node --test \"test/**/*.test.mjs\""
   },
   "dependencies": {
-    "@dotrino/identity": "0.126.2",
+    "@dotrino/identity": "0.143.1",
     "@dotrino/install": "0.3.3",
     "@dotrino/nav": "0.3.0",
     "@dotrino/notifications": "0.7.2",
-    "@dotrino/proxy-client": "0.45.0",
-    "@dotrino/remote-agent": "0.24.1",
+    "@dotrino/proxy-client": "0.54.0",
+    "@dotrino/remote-agent": "0.44.0",
     "@dotrino/reputation": "0.12.4",
     "@dotrino/store": "0.12.4",
     "@dotrino/theme": "0.1.0",

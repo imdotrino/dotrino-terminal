@@ -110,6 +110,7 @@ const M = {
     image_add: 'Adjuntar una imagen', image_sending: (pct) => `Enviando la imagen a la máquina… ${pct} %`, image_sent: 'La imagen ya está en la máquina: su ruta quedó escrita en la consola.',
     image_no_console: 'Abre una consola antes de adjuntar una imagen.', image_busy: 'Ya se está enviando una imagen.',
     image_old: 'Esta máquina aún no recibe imágenes: actualiza su terminal.', image_big: 'La imagen pesa demasiado para enviarla.',
+    needs_direct: 'Es demasiado grande para pasar por el servidor. En la misma red funciona; si no, configura un TURN o un buzón en tu bóveda.',
     image_not: 'Ese archivo no es una imagen que se pueda enviar (PNG, JPEG, GIF o WebP).', image_fail: 'No se pudo enviar la imagen: ',
     link_open: 'Abrir', link_open_url: 'Abrir el enlace', link_download: 'Descargar', link_copy_url: 'Copiar el enlace', link_copy_path: 'Copiar la ruta',
     copy: 'Copiar', copy_unwrapped: 'Copiar sin saltos', link_copied: 'Copiado.', file_fetching: (pct) => `Trayendo el archivo de la máquina… ${pct} %`, file_ready: (name) => `Listo: ${name}`,
@@ -212,6 +213,7 @@ const M = {
     image_add: 'Attach an image', image_sending: (pct) => `Sending the image to the machine… ${pct}%`, image_sent: 'The image is on the machine: its path was typed into the console.',
     image_no_console: 'Open a console before attaching an image.', image_busy: 'An image is already being sent.',
     image_old: 'This machine does not take images yet: update its terminal.', image_big: 'The image is too large to send.',
+    needs_direct: 'It is too large to go through the server. On the same network it works; otherwise set up a TURN server or a mailbox in your vault.',
     image_not: 'That file is not an image that can be sent (PNG, JPEG, GIF or WebP).', image_fail: 'The image could not be sent: ',
     link_open: 'Open', link_open_url: 'Open link', link_download: 'Download', link_copy_url: 'Copy link', link_copy_path: 'Copy path',
     copy: 'Copy', copy_unwrapped: 'Copy without line breaks', link_copied: 'Copied.', file_fetching: (pct) => `Getting the file from the machine… ${pct}%`, file_ready: (name) => `Ready: ${name}`,
@@ -602,7 +604,7 @@ function makeSessionHost ({ tabsEl, termsEl, hint, link }) {
       try { term.focus() } catch {}
     } catch (e) {
       /** @type {Record<string, string>} */
-      const texts = { timeout: 'image_old', 'too-big': 'image_big', 'not-image': 'image_not' }
+      const texts = { timeout: 'image_old', 'too-big': 'image_big', 'not-image': 'image_not', 'needs-direct-or-config': 'needs_direct' }
       const code = codeOf(e)
       const known = code ? texts[code] : undefined
       said(known ? t(known) : t('image_fail') + messageOf(e))
@@ -731,7 +733,7 @@ function makeSessionHost ({ tabsEl, termsEl, hint, link }) {
     } catch (e) {
       tab?.close()
       /** @type {Record<string, string>} */
-      const texts = { timeout: 'file_old', 'no-file': 'file_none', 'is-dir': 'file_dir', 'not-file': 'file_none', 'too-big': 'file_big', 'no-read': 'file_noread', 'no-cwd': 'file_nocwd', changed: 'file_changed' }
+      const texts = { timeout: 'file_old', 'no-file': 'file_none', 'is-dir': 'file_dir', 'not-file': 'file_none', 'too-big': 'file_big', 'no-read': 'file_noread', 'no-cwd': 'file_nocwd', changed: 'file_changed', 'needs-direct-or-config': 'needs_direct' }
       const code = codeOf(e)
       const known = code ? texts[code] : undefined
       said(known ? t(known) : t('file_fail') + messageOf(e))
