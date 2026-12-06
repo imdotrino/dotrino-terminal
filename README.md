@@ -158,10 +158,11 @@ cd desktop && cargo run                  # la app de escritorio (DOTRINO_TERMINA
 Desde CI, nunca a mano:
 - **agente**: commit → tag `agent-vX.Y.Z` → `release.yml` publica `@dotrino/terminal-agent`
   con procedencia y SBOM.
-- **escritorio**: tag `desktop-vX.Y.Z` → `desktop.yml` sube `.deb`, `.rpm`, `.tar.gz` (Linux x64),
-  `.zip` (macOS universal: Apple Silicon e Intel) y `.zip` (Windows x64), atestiguados. Ni el `.app` de macOS
-  ni el `.exe` de Windows van firmados todavía. `desktop-windows.yml` la compila en Windows con cada cambio y
-  deja el `.zip` como artefacto; `dotrino-test` la prueba en una VM de Windows 11
-  (`smoke:terminal-windows --desktop <zip>`).
+- **escritorio**: commit → tag `desktop-vX.Y.Z` → `dotrino-forge/bin/native-agent.sh . desktop-vX.Y.Z`
+  → `git push origin desktop-vX.Y.Z`. La forja compila Linux (`.deb`, `.rpm`, `.tar.gz`,
+  `desktop/scripts/release-linux.sh`); el agente compila macOS en la Mac (`.zip` universal) y Windows en
+  la VM (`.zip` x64) y los deja firmados en la forja. La forja espera a los dos, firma todo con su llave
+  y lo publica en el espejo. Ni el `.app` de macOS ni el `.exe` de Windows llevan firma de Apple o de
+  Microsoft. `dotrino-test` prueba el `.zip` de Windows en la VM (`smoke:terminal-windows --desktop <zip>`).
 
 MIT.

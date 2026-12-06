@@ -39,6 +39,19 @@
       "ios",
       "android"
     ],
-    "site": "terminal"
+    "site": "terminal",
+    "release": {
+      "tags": {
+        "desktop-v": {
+          "dir": "desktop",
+          "build": "bash desktop/scripts/release-linux.sh",
+          "assets": "desktop/dist",
+          "native": {
+            "macos": "bash desktop/scripts/release-macos.sh",
+            "windows": "& ./desktop/scripts/release-windows.ps1"
+          }
+        }
+      }
+    }
   }
 }
