@@ -205,7 +205,8 @@ final class Consoles: ObservableObject {
                 _ = try await c.connect()
                 try await c.identifyAs(p.publickey) { try p.signData($0) }
             } catch { c.close(); link = "offline"; throw error }
-            await c.enableTurn(p.publickey) { try p.signData($0) }
+            // The profile's TURN (its vault's `transport` drawer): the proxy gives none any more.
+            c.enableTurn(profile: p) { what, e in print("terminal: turn: \(what) \(e.map { "\($0)" } ?? "")") }
             link = "online"
             // The topbar's network stats see this connection (dotrino-native ≥ 0.27).
             DotrinoNetwork.register(c)

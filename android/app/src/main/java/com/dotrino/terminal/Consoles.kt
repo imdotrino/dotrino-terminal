@@ -243,7 +243,8 @@ object Consoles {
             c.connect()
             c.identifyAs(p.publickey) { p.signData(it) }
         } catch (e: Exception) { c.close(); link = "offline"; changed(); throw e }
-        c.enableTurn(p.publickey) { p.signData(it) }
+        // The profile's TURN (its vault's `transport` drawer): the proxy gives none any more.
+        c.enableTurn(p) { what, e -> android.util.Log.w("terminal", "turn: $what", e) }
         conn = c; link = "online"; changed()
         // The topbar's network stats see this connection (dotrino-native ≥ 0.27).
         DotrinoNetwork.register(c.statsSource)
