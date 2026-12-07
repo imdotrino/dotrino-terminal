@@ -94,7 +94,7 @@ declare module '@dotrino/remote-agent/agent' {
     master: string
     client: import('@dotrino/proxy-client').WebSocketProxyClient
     reportIncident (i: { kind: string, about: string, tries: number }): Promise<{ id: string | null, approvers: number, blocked: boolean }>
-    sendOwn (msg: { text?: string, file?: OwnFile | null, to?: string | null, ctx?: { title: string } | null }): Promise<{ id: string, sentTo: OwnDevice[], failed: Array<OwnDevice & { code: string, error: string }> }>
+    sendOwn (msg: { text?: string, file?: OwnFile | null, to?: string | null, ctx?: { title: string } | null, mid?: string | null }): Promise<{ id: string, sentTo: OwnDevice[], failed: Array<OwnDevice & { code: string, error: string }> }>
     ownDevices (): OwnDevice[]
     close (): void
   }

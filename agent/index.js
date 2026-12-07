@@ -370,12 +370,14 @@ function serveOwn (session, msg, own) {
       const file = msg.path ? readForSend(msg.path, typeof msg.mime === 'string' ? msg.mime : null) : null
       // Desde una consola: el mensaje lleva su título (encima de la burbuja), y se apunta que salió
       // de ella, para que la respuesta vuelva ahí (makeReplies).
+      // Se apunta ANTES de mandar: a once aparatos tarda más de lo que el dueño tarda en contestar.
       const c = typeof msg.console === 'string' && msg.console ? own.hub.get(msg.console) : null
+      const mid = globalThis.crypto.randomUUID()
+      if (c) own.replies.remember(mid, c.id)
       const r = await /** @type {import('@dotrino/remote-agent/agent').RemoteAgent} */ (remote).sendOwn({
         text: typeof msg.text === 'string' ? msg.text : '', file, to: typeof msg.to === 'string' && msg.to ? msg.to : null,
-        ctx: c ? { title: c.subject || c.title || `#${c.n}` } : null
+        ctx: c ? { title: c.subject || c.title || `#${c.n}` } : null, mid
       })
-      if (c) own.replies.remember(r.id, c.id)
       session.send({ type: 'own-sent', ...r })
     })().catch(failed)
     return true
