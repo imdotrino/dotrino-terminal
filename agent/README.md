@@ -154,7 +154,8 @@ dotrino-terminal inbox --wait 600                              # espera tu respu
   usarlo.
 - **Responder (0.60.0):** lo que manda una consola lleva su título (el de su tarjeta) y el messenger lo
   enseña encima de la burbuja. Si contestas con «Responder» en ese mensaje, la respuesta se escribe
-  en ESA consola, como si la teclearas (una línea, y la ruta del archivo si mandas uno). Solo en una
+  en ESA consola, como si la teclearas (una línea, y la ruta del archivo si mandas uno), con delante
+  `[Respuesta a «…»]` y lo que decía el mensaje al que contestas (0.60.2). Solo en una
   consola con tarjeta: en una shell suelta se ejecutaría como orden. Si la consola ya se cerró o el
   agente se reinició, te lo dice en el messenger y la respuesta queda en `inbox`. Sin «Responder», la
   respuesta solo va a `inbox`.

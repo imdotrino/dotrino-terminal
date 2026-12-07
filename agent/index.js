@@ -373,7 +373,7 @@ function serveOwn (session, msg, own) {
       // Se apunta ANTES de mandar: a once aparatos tarda más de lo que el dueño tarda en contestar.
       const c = typeof msg.console === 'string' && msg.console ? own.hub.get(msg.console) : null
       const mid = globalThis.crypto.randomUUID()
-      if (c) own.replies.remember(mid, c.id)
+      if (c) own.replies.remember(mid, c.id, (typeof msg.text === 'string' && msg.text) || (file ? `[archivo: ${file.name}]` : ''))
       const r = await /** @type {import('@dotrino/remote-agent/agent').RemoteAgent} */ (remote).sendOwn({
         text: typeof msg.text === 'string' ? msg.text : '', file, to: typeof msg.to === 'string' && msg.to ? msg.to : null,
         ctx: c ? { title: c.subject || c.title || `#${c.n}` } : null, mid
@@ -476,7 +476,7 @@ export async function startAgent (opts = {}) {
   const answerInConsole = (e) => {
     const id = e.re ? replies.consoleOf(e.re) : null
     const c = id ? hub.get(id) : null
-    const line = replyLine(e)
+    const line = replyLine(e, e.re ? replies.saidOf(e.re) : '')
     if (c && c.subject && line) {
       c.write(line)
       setTimeout(() => { try { c.write('\r') } catch (err) { console.error('[terminal-agent] could not press Enter for a reply:', /** @type {Thrown} */ (err).message) } }, ENTER_DELAY_MS)

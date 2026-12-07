@@ -98,4 +98,11 @@ test('lo que se teclea por una respuesta es una sola línea, con la ruta del arc
   assert.equal(replyLine({ text: 'sí,\nhazlo\r\n  ya', file: null }), 'sí, hazlo ya')
   assert.equal(replyLine({ text: 'mira', file: { path: '/i/a.png' } }), 'mira [archivo: /i/a.png]')
   assert.equal(replyLine({ text: '', file: null }), '')
+  // Con lo que decía el mensaje citado, delante: si contesta algo viejo, se sabe a qué.
+  assert.equal(replyLine({ text: 'sí', file: null }, '¿Lo\npublico?'), '[Respuesta a «¿Lo publico?»] sí')
+  assert.equal(replyLine({ text: 'ok', file: null }, 'x'.repeat(400)), `[Respuesta a «${'x'.repeat(300)}…»] ok`)
+  const r = makeReplies()
+  r.remember('m', 'c', 'hola')
+  assert.equal(r.saidOf('m'), 'hola')
+  assert.equal(r.saidOf('otro'), '')
 })

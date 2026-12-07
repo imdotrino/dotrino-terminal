@@ -166,24 +166,36 @@ export const ENTER_DELAY_MS = 150
  * también se cierran.
  */
 export function makeReplies () {
-  /** @type {Map<string, string>} */
+  /** @type {Map<string, { console: string, said: string }>} */
   const byMid = new Map()
-  /** @param {string} mid @param {string} consoleId */
-  const remember = (mid, consoleId) => {
-    byMid.set(mid, consoleId)
+  /** @param {string} mid @param {string} consoleId @param {string} [said] lo que decía el mensaje (su texto, o el nombre del archivo) */
+  const remember = (mid, consoleId, said = '') => {
+    byMid.set(mid, { console: consoleId, said })
     if (byMid.size > REPLIES_MAX) byMid.delete(/** @type {string} */ (byMid.keys().next().value))
   }
   /** @param {string} mid @returns {string | null} */
-  const consoleOf = (mid) => byMid.get(mid) ?? null
-  return { remember, consoleOf }
+  const consoleOf = (mid) => byMid.get(mid)?.console ?? null
+  /** @param {string} mid @returns {string} lo que decía ese mensaje ('' si no se sabe) */
+  const saidOf = (mid) => byMid.get(mid)?.said ?? ''
+  return { remember, consoleOf, saidOf }
 }
 
+/** Hasta cuánto de lo citado se escribe: lo justo para saber a qué se contesta. */
+export const QUOTE_MAX = 300
+
+/** @param {string} t @returns {string} en una línea: un salto de línea mandaría la respuesta a medias */
+const oneLine = (t) => t.replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/ {2,}/g, ' ').trim()
+
 /**
- * Lo que se teclea en la consola por una respuesta: una línea (un salto de línea la mandaría a
- * medias), y la ruta del archivo si trajo uno, que ya quedó guardado en la bandeja.
- * @param {{ text: string, file: { path: string } | null }} e @returns {string}
+ * Lo que se teclea en la consola por una respuesta: una línea, con la ruta del archivo si trajo
+ * uno. Y DELANTE, A QUÉ CONTESTA (dueño, 2026-12-06: «si respondo un mensaje viejo la IA no va a
+ * tener idea de qué hablo»): `[Respuesta a «…»]`, con lo que decía el mensaje citado.
+ * @param {{ text: string, file: { path: string } | null }} e @param {string} [said] @returns {string}
  */
-export function replyLine (e) {
-  const text = e.text.replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/ {2,}/g, ' ').trim()
-  return [text, e.file ? `[archivo: ${e.file.path}]` : ''].filter(Boolean).join(' ')
+export function replyLine (e, said = '') {
+  const text = oneLine(e.text)
+  const body = [text, e.file ? `[archivo: ${e.file.path}]` : ''].filter(Boolean).join(' ')
+  if (!body) return ''
+  const q = oneLine(said)
+  return q ? `[Respuesta a «${q.length > QUOTE_MAX ? q.slice(0, QUOTE_MAX) + '…' : q}»] ${body}` : body
 }
