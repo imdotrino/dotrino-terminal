@@ -7,7 +7,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { makeInbox, readForSend, mimeOf, cleanName, pruneInbox, INBOX_KEEP_MS } from '../own.js'
+import { makeInbox, makeReplies, replyLine, readForSend, mimeOf, cleanName, pruneInbox, INBOX_KEEP_MS, REPLIES_MAX } from '../own.js'
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'own-'))
 
@@ -79,4 +79,23 @@ test('los archivos viejos de la bandeja se borran', () => {
   pruneInbox(d, now)
   assert.equal(fs.existsSync(old), false)
   assert.equal(fs.existsSync(fresh), true)
+})
+
+test('responder: cada mensaje recuerda su consola, y la respuesta trae a cuál contesta', () => {
+  const r = makeReplies()
+  r.remember('m1', 'c1'); r.remember('m2', 'c2')
+  assert.equal(r.consoleOf('m1'), 'c1')
+  assert.equal(r.consoleOf('nada'), null)
+  for (let i = 0; i < REPLIES_MAX; i++) r.remember('x' + i, 'c3')
+  assert.equal(r.consoleOf('m1'), null)    // los más viejos se olvidan
+  const inbox = makeInbox(path.join(tmp(), 'inbox'))
+  const e = inbox.add({ id: 'a', from: 'P', label: null, text: 'dale', ts: 1, file: null, queued: false, re: 'm2' })
+  assert.equal(e.re, 'm2')
+  assert.equal(inbox.add({ id: 'a', from: 'P', label: null, text: 'dale', ts: 1, file: null, queued: false, re: 'm2' }), undefined)  // repetido: no se teclea dos veces
+})
+
+test('lo que se teclea por una respuesta es una sola línea, con la ruta del archivo si trajo uno', () => {
+  assert.equal(replyLine({ text: 'sí,\nhazlo\r\n  ya', file: null }), 'sí, hazlo ya')
+  assert.equal(replyLine({ text: 'mira', file: { path: '/i/a.png' } }), 'mira [archivo: /i/a.png]')
+  assert.equal(replyLine({ text: '', file: null }), '')
 })

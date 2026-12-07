@@ -1026,7 +1026,9 @@ async function sendOwnCmd () {
   // espera crece con él, ~100 KB/s. Si el archivo no existe, la máquina dice `no-file`.
   const fileSize = file && fs.existsSync(path.resolve(file)) ? fs.statSync(path.resolve(file)).size : 0
   const r = await ownRequest(conn, {
+    // Desde una consola, cuál: la respuesta que el dueño dé con «Responder» vuelve a ella.
     type: 'own-send', text, ...(file ? { path: path.resolve(file) } : {}),
+    ...(process.env.DOTRINO_TERMINAL_CONSOLE ? { console: process.env.DOTRINO_TERMINAL_CONSOLE } : {}),
     ...(opt('--to') ? { to: opt('--to') } : {}), ...(opt('--mime') ? { mime: opt('--mime') } : {})
   }, 'own-sent', 120_000 + Math.ceil(fileSize / 100_000) * 1000)
   /** @type {string[]} */

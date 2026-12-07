@@ -39,6 +39,10 @@ dotrino-terminal inbox --json
 ```
 
 Si contesta con un archivo, sale la ruta donde se guardó (`<perfil>/inbox/`, se borra a los 7 días).
+
+**Si el dueño pulsa «Responder» en tu mensaje, su respuesta te llega escrita en esta consola**, como un
+mensaje suyo normal (el título de tu tarjeta sale encima de tu mensaje en el messenger, para que sepa de
+qué sesión es). No hace falta `inbox` para eso; `inbox` es para lo que conteste sin «Responder».
 La bandeja vive en memoria: reiniciar el agente la vacía.
 
 ## Cuándo no

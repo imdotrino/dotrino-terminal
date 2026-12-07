@@ -45,7 +45,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { createRequire } from 'node:module'
 import { startRemoteAgent } from '@dotrino/remote-agent/agent'
-import { makeInbox, readForSend } from './own.js'
+import { makeInbox, makeReplies, readForSend, replyLine, ENTER_DELAY_MS } from './own.js'
 import { dataDir, loadLink, LABEL } from './link.js'
 import { listTransports, netReport } from '@dotrino/proxy-client'
 import { shortId } from './far.js'
@@ -347,7 +347,7 @@ export async function netOf (far) {
 }
 
 /**
- * @typedef {{ inbox: ReturnType<typeof makeInbox>, remote: () => import('@dotrino/remote-agent/agent').RemoteAgent | null }} OwnDeps
+ * @typedef {{ inbox: ReturnType<typeof makeInbox>, replies: ReturnType<typeof makeReplies>, hub: { get: (id: string) => any }, remote: () => import('@dotrino/remote-agent/agent').RemoteAgent | null }} OwnDeps
  */
 
 /**
@@ -368,9 +368,14 @@ function serveOwn (session, msg, own) {
   if (msg.type === 'own-send') {
     (async () => {
       const file = msg.path ? readForSend(msg.path, typeof msg.mime === 'string' ? msg.mime : null) : null
+      // Desde una consola: el mensaje lleva su título (encima de la burbuja), y se apunta que salió
+      // de ella, para que la respuesta vuelva ahí (makeReplies).
+      const c = typeof msg.console === 'string' && msg.console ? own.hub.get(msg.console) : null
       const r = await /** @type {import('@dotrino/remote-agent/agent').RemoteAgent} */ (remote).sendOwn({
-        text: typeof msg.text === 'string' ? msg.text : '', file, to: typeof msg.to === 'string' && msg.to ? msg.to : null
+        text: typeof msg.text === 'string' ? msg.text : '', file, to: typeof msg.to === 'string' && msg.to ? msg.to : null,
+        ctx: c ? { title: c.subject || c.title || `#${c.n}` } : null
       })
+      if (c) own.replies.remember(r.id, c.id)
       session.send({ type: 'own-sent', ...r })
     })().catch(failed)
     return true
@@ -455,9 +460,30 @@ export async function startAgent (opts = {}) {
   const uploadsDir = path.join(dir, 'uploads')
   // Lo que le contestan tus otros aparatos (own.js), en memoria; sus archivos, en `inbox/`.
   const inbox = makeInbox(path.join(dir, 'inbox'))
-  const own = { inbox, remote: () => remote }
+  const replies = makeReplies()
+  const own = { inbox, replies, hub, remote: () => remote }
   const local = await listenLocal({ dir, serve: (session) => serveLocal(session, hub, far, { uploadsDir, own }) })
   let stopped = false
+  /**
+   * Una respuesta del messenger («Responder», con `re`): se teclea en la consola que mandó ese
+   * mensaje, como si la escribiera el dueño. Solo en una consola con tarjeta (la puso Claude con
+   * `dotrino-terminal note --title`): en una shell suelta el texto se ejecutaría como una orden. Si
+   * no hay a dónde, se le dice al aparato que contestó; la respuesta queda en la bandeja igual.
+   * @param {import('./own.js').InboxEntry} e
+   */
+  const answerInConsole = (e) => {
+    const id = e.re ? replies.consoleOf(e.re) : null
+    const c = id ? hub.get(id) : null
+    const line = replyLine(e)
+    if (c && c.subject && line) {
+      c.write(line)
+      setTimeout(() => { try { c.write('\r') } catch (err) { console.error('[terminal-agent] could not press Enter for a reply:', /** @type {Thrown} */ (err).message) } }, ENTER_DELAY_MS)
+      return
+    }
+    const why = !id ? 'no sé de qué consola salió ese mensaje (¿se reinició el agente?)' : !c ? 'esa consola ya se cerró' : 'esa consola no tiene una sesión de Claude con tarjeta'
+    remote?.sendOwn({ text: `No escribí tu respuesta en ninguna consola: ${why}. Quedó en «dotrino-terminal inbox».`, to: e.from })
+      .catch((err) => console.error('[terminal-agent] could not say where a reply went:', /** @type {Thrown} */ (err).message))
+  }
   const startRemote = () => startRemoteAgent({
     label: LABEL,
     // Solo quien tenga `terminal` en el acta abre consolas (auditoría del 2026-11-16): con `sign`
@@ -470,7 +496,9 @@ export async function startAgent (opts = {}) {
     onRevoked: () => { hub.killAll(); opts.onRevoked?.() },
     onSession: (session) => serveSession(session, hub, { origin: 'remote', gate, uploadsDir }),
     onOwnMessage: (m) => {
-      try { inbox.add(m) } catch (e) { console.error('[terminal-agent] could not keep a message from', m.label || m.from.slice(0, 24), '-', /** @type {Thrown} */ (e).message) }
+      let e = null
+      try { e = inbox.add(m) } catch (err) { console.error('[terminal-agent] could not keep a message from', m.label || m.from.slice(0, 24), '-', /** @type {Thrown} */ (err).message) }
+      if (e?.re) answerInConsole(e)
     },
     onOwnAck: (id, from) => inbox.ack(id, from)
   })

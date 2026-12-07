@@ -75,7 +75,7 @@ export function pruneInbox (dir, now = Date.now()) {
 }
 
 /**
- * @typedef {{ id: string, from: string, device: string | null, text: string, ts: number, file: { name: string, mime: string, size: number, path: string } | null }} InboxEntry
+ * @typedef {{ id: string, from: string, device: string | null, text: string, ts: number, file: { name: string, mime: string, size: number, path: string } | null, re: string | null }} InboxEntry
  */
 
 /**
@@ -108,10 +108,11 @@ export function makeInbox (dir) {
       file = { name: cleanName(m.file.name), mime: m.file.mime, size: m.file.data.length, path: where }
     }
     /** @type {InboxEntry} */
-    const e = { id: m.id, from: m.from, device: m.label, text: m.text, ts: m.ts, file }
+    const e = { id: m.id, from: m.from, device: m.label, text: m.text, ts: m.ts, file, re: m.re ?? null }
     list.push(e)
     if (list.length > INBOX_MAX) list.splice(0, list.length - INBOX_MAX)
     for (const w of waiters) { try { w(e) } catch (_) {} }
+    return e
   }
 
   /**
@@ -149,4 +150,40 @@ export function makeInbox (dir) {
   const acked = (id) => [...(acks.get(id) || [])]
 
   return { add, read, ack, acked }
+}
+
+/** Cuántos mensajes mandados se recuerdan para saber a qué consola va su respuesta. */
+export const REPLIES_MAX = 500
+/** Lo que se espera entre el texto y el Enter: si llegan juntos, la consola los toma por un pegado. */
+export const ENTER_DELAY_MS = 150
+
+/**
+ * A QUÉ CONSOLA VA UNA RESPUESTA (dueño, 2026-12-06: «que pueda responderle en el messenger y que
+ * el terminal sepa coherentemente a qué sesión va la respuesta»). `dotrino-terminal send` corre
+ * dentro de una consola y dice cuál (`DOTRINO_TERMINAL_CONSOLE`); aquí se apunta qué consola mandó
+ * cada `mid`. Lo que el dueño contesta con «Responder» trae `re: <mid>`, y va a ESA consola, escrito
+ * como si lo hubiera tecleado él. En memoria, como la bandeja: al reiniciar el agente las consolas
+ * también se cierran.
+ */
+export function makeReplies () {
+  /** @type {Map<string, string>} */
+  const byMid = new Map()
+  /** @param {string} mid @param {string} consoleId */
+  const remember = (mid, consoleId) => {
+    byMid.set(mid, consoleId)
+    if (byMid.size > REPLIES_MAX) byMid.delete(/** @type {string} */ (byMid.keys().next().value))
+  }
+  /** @param {string} mid @returns {string | null} */
+  const consoleOf = (mid) => byMid.get(mid) ?? null
+  return { remember, consoleOf }
+}
+
+/**
+ * Lo que se teclea en la consola por una respuesta: una línea (un salto de línea la mandaría a
+ * medias), y la ruta del archivo si trajo uno, que ya quedó guardado en la bandeja.
+ * @param {{ text: string, file: { path: string } | null }} e @returns {string}
+ */
+export function replyLine (e) {
+  const text = e.text.replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/ {2,}/g, ' ').trim()
+  return [text, e.file ? `[archivo: ${e.file.path}]` : ''].filter(Boolean).join(' ')
 }

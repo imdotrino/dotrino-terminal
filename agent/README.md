@@ -152,8 +152,14 @@ dotrino-terminal inbox --wait 600                              # espera tu respu
   `inbox/` dentro de la carpeta del perfil y se borran solos a los 7 días.
 - `dotrino-terminal claude` pone también el skill `dotrino-terminal-send`, para que Claude Code sepa
   usarlo.
+- **Responder (0.60.0):** lo que manda una consola lleva su título (el de su tarjeta) y el messenger lo
+  enseña encima de la burbuja. Si contestas con «Responder» en ese mensaje, la respuesta se escribe
+  en ESA consola, como si la teclearas (una línea, y la ruta del archivo si mandas uno). Solo en una
+  consola con tarjeta: en una shell suelta se ejecutaría como orden. Si la consola ya se cerró o el
+  agente se reinició, te lo dice en el messenger y la respuesta queda en `inbox`. Sin «Responder», la
+  respuesta solo va a `inbox`.
 
-Protocolo del socket local: `{ type:'own-send', text, path?, to?, mime? }` → `{ type:'own-sent', id, sentTo, failed }`;
+Protocolo del socket local: `{ type:'own-send', text, path?, to?, mime?, console? }` → `{ type:'own-sent', id, sentTo, failed }`;
 `{ type:'own-inbox', since?, waitMs? }` → `{ type:'own-inbox', list }`; `{ type:'own-acked', id }`;
 `{ type:'own-devices' }` (`own.js`).
 
