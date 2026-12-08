@@ -1601,7 +1601,7 @@ function terminalScreen (link) {
     try {
       const { WebSocketProxyClient } = await import('@dotrino/proxy-client')
       members = await listAgentsByLabel(link.id)
-      _probeClient = new WebSocketProxyClient({ url: ('proxy' in link && link.proxy) || 'wss://proxy.dotrino.com', enableWebRTC: false, autoReconnect: true })
+      _probeClient = new WebSocketProxyClient({ url: ('proxy' in link && link.proxy) || 'wss://proxy.dotrino.com', autoReconnect: true, acceptDirectFrom: () => false })
       await _probeClient.connect()
     } catch {
       box.innerHTML = `<span class="status">${t('machines_err')}</span>`
