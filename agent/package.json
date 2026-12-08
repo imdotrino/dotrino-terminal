@@ -1,6 +1,6 @@
 {
   "name": "@dotrino/terminal-agent",
-  "version": "0.63.0",
+  "version": "0.63.1",
   "description": "Dotrino Terminal: las ventanas de esta máquina (dotrino-terminal) y su agente, que deja abrir esas mismas consolas desde los otros aparatos de tu cuenta, cifrado punto a punto.",
   "type": "module",
   "bin": {
@@ -45,7 +45,7 @@
     "@dotrino/proxy-client": "0.57.0",
     "@dotrino/remote-agent": "0.50.0",
     "@dotrino/update": "0.12.2",
-    "@dotrino/vault": "0.127.1",
+    "@dotrino/vault": "0.127.2",
     "@xterm/addon-serialize": "0.13.0",
     "@xterm/headless": "5.5.0",
     "jsonc-parser": "3.3.1",
