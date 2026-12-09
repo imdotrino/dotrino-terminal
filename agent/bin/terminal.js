@@ -14,6 +14,8 @@
  *   dotrino-terminal inbox [--wait]            lo que te contestaron desde ellos
  *   dotrino-terminal profiles [--json]         los perfiles de esta máquina (enlazados o no)
  *   dotrino-terminal link [--name <n>]         enlaza un perfil con tu bóveda
+ *   dotrino-terminal link --own [--name <n>]   le da al perfil su propia bóveda (sin depender de otra)
+ *   dotrino-terminal pair [--name <n>]         admite otro aparato en el perfil propio (QR + código)
  *   dotrino-terminal rename <perfil> [nuevo]   renombra un perfil (para su agente si corre)
  *   dotrino-terminal lock [--name <n>]         pone o cambia la clave que piden los otros aparatos
  *   dotrino-terminal lock --off [--name <n>]   la quita
@@ -58,6 +60,8 @@ import { clipboardImage, uploadImage, typedPath } from '../clipboard.js'
 import { farMessage as farMessageFor } from '../far-messages.js'
 import { lockCommand, askHidden as askHiddenOrFail } from '../access.js'
 import { configureEditors, terminalProfile } from '../editors.js'
+import { createOwnProfile, hasOwnProfile } from '@dotrino/remote-agent/own-profile'
+import { qrToString } from '@dotrino/vault/terminal-qr'
 
 /** @type {{ version: string }} */
 const { version: VERSION } = createRequire(import.meta.url)('../package.json')
@@ -113,6 +117,11 @@ if (args.includes('-h') || args.includes('--help')) {
                                              a lo siguiente que llegue (300 s si no dices cuánto)
   dotrino-terminal profiles [--json]         los perfiles de esta máquina
   dotrino-terminal link [--name <n>]         enlaza un perfil con tu bóveda
+  dotrino-terminal link --own [--name <n>]   le da al perfil SU PROPIA bóveda, con contraseña: no
+                                             depende de otra máquina ni del teléfono
+  dotrino-terminal pair [--name <n>]         admite otro aparato en el perfil propio: enseña el QR
+                                             (y lo anuncia en tu red y por Bluetooth) y pide el
+                                             código que enseña el aparato
   dotrino-terminal rename <perfil> [nuevo]   renombra un perfil (para su agente: cierra sus consolas)
   dotrino-terminal lock [--name <n>]         pone o cambia la clave (PIN o contraseña) que tus otros
                                              aparatos tienen que escribir para abrir consolas aquí
@@ -175,6 +184,11 @@ Cerrar la ventana no cierra la consola: sigue abierta y se retoma después.`, `u
                                              one to arrive (300 s unless you say how long)
   dotrino-terminal profiles [--json]         this machine's profiles
   dotrino-terminal link [--name <n>]         link a profile with your vault
+  dotrino-terminal link --own [--name <n>]   give the profile ITS OWN vault, with a password: it
+                                             depends on no other machine nor on the phone
+  dotrino-terminal pair [--name <n>]         let another device into the profile's own vault: shows
+                                             the QR (also announced on your network and over
+                                             Bluetooth) and asks for the code the device shows
   dotrino-terminal rename <profile> [new]    rename a profile (stops its agent: closes its consoles)
   dotrino-terminal lock [--name <n>]         set or change the code (PIN or password) your other
                                              devices must type to open consoles here
@@ -655,8 +669,73 @@ async function link () {
   const { dir } = resolveInstance(LABEL, name)
   if (loadLink(dir)) die(t(`el perfil «${name}» ya está enlazado. Para re-enlazarlo: dotrino-terminal-agent enroll --name ${name}`, `profile "${name}" is already linked. To re-link it: dotrino-terminal-agent enroll --name ${name}`))
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
+  if (args.includes('--own')) { await linkOwn(name, dir); return }
   await linkInteractive(dir)
   console.log(t(`Perfil «${name}» enlazado.`, `Profile "${name}" linked.`))
+}
+
+/**
+ * `link --own`: el perfil pasa a ser la bóveda de sí mismo (`@dotrino/remote-agent/own-profile`).
+ * La contraseña sella su maestra y se pide cada vez que se admite un aparato (`pair`).
+ * @param {string} name @param {string} dir
+ */
+async function linkOwn (name, dir) {
+  console.log(t(
+    `El perfil «${name}» va a tener su propia bóveda: sus aparatos entran con «dotrino-terminal pair», sin otra máquina.\nLa contraseña se pide cada vez que admites un aparato. Mínimo 12 caracteres: usa varias palabras.\n`,
+    `Profile "${name}" will have its own vault: its devices join with "dotrino-terminal pair", with no other machine.\nThe password is asked every time you let a device in. At least 12 characters: use several words.\n`))
+  const hidden = (/** @type {string} */ q) => askHiddenOrFail(q).catch(() => die(t('la contraseña se teclea: hace falta una terminal', 'the password is typed: a terminal is needed')))
+  const password = await hidden(t('Contraseña nueva del perfil: ', 'New profile password: '))
+  if (await hidden(t('Otra vez: ', 'Again: ')) !== password) die(t('no coinciden', 'they do not match'))
+  console.log(t('\nCreando la bóveda…', '\nCreating the vault…'))
+  try {
+    await createOwnProfile({ dir, label: LABEL, password, product: LABEL, version: VERSION })
+  } catch (e) {
+    const err = /** @type {Thrown} */ (e)
+    if (err.code === 'PASSWORD_TOO_SHORT') die(t('la contraseña es demasiado corta: mínimo 12 caracteres (usa varias palabras)', 'the password is too short: at least 12 characters (use several words)'))
+    die(`dotrino-terminal: ${err.message}${err.code ? ` (${err.code})` : ''}`)
+  }
+  console.log(t(`✓ El perfil «${name}» es su propia bóveda.`, `✓ Profile "${name}" is its own vault.`))
+  console.log(t(`Para abrir sus consolas desde el teléfono u otra máquina: dotrino-terminal pair --name ${name}`, `To open its consoles from your phone or another machine: dotrino-terminal pair --name ${name}`))
+}
+
+/**
+ * `pair`: admite otro aparato en el perfil propio. La bóveda vive en el agente, así que todo pasa
+ * por él: con la contraseña abre la invitación, se enseña el QR, y el código que enseña el aparato
+ * se teclea aquí. Admitirlo, cancelar o que caduque vuelve a cerrar la maestra.
+ */
+async function pair () {
+  const dir = opt('--dir') || dataDir(opt('--name'))
+  if (!hasOwnProfile(dir)) die(t('este perfil no tiene bóveda propia. Créala con: dotrino-terminal link --own', 'this profile has no vault of its own. Create it with: dotrino-terminal link --own'))
+  const conn = await agent(dir)
+  /** @param {object} msg @param {string} type @param {number} ms */
+  const ask2 = async (msg, type, ms) => {
+    const r = await Promise.race([request(conn, msg, type), new Promise((resolve) => setTimeout(() => resolve(null), ms))])
+    if (!r) die(t('el agente no contestó. Si es anterior a esta versión no sabe emparejar: dotrino-terminal restart', 'the agent did not answer. If it predates this version it cannot pair: dotrino-terminal restart'))
+    return r
+  }
+  const password = await askHiddenOrFail(t('Contraseña del perfil: ', 'Profile password: ')).catch(() => die(t('la contraseña se teclea: hace falta una terminal', 'the password is typed: a terminal is needed')))
+  // Un agente que acaba de arrancar (lo levantó esta misma orden) tarda unos segundos en abrir su
+  // bóveda: mientras dice `no-own-profile` se espera, como mucho 30 s.
+  let inv = await ask2({ type: 'vault-pair', password }, 'vault-invite', 30_000)
+  for (const until = Date.now() + 30_000; inv.type === 'fail' && inv.code === 'no-own-profile' && Date.now() < until;) {
+    await new Promise((resolve) => setTimeout(resolve, 500))
+    inv = await ask2({ type: 'vault-pair', password }, 'vault-invite', 30_000)
+  }
+  if (inv.type === 'fail' && inv.code === 'no-own-profile') die(t('el agente de este perfil no abrió su bóveda en 30 s. Mira por qué en su registro (agent.log de la carpeta del perfil).', 'this profile\'s agent did not open its vault within 30 s. See why in its log (agent.log in the profile folder).'))
+  if (inv.type === 'fail') die(inv.code === 'WRONG_PASSWORD' ? t('contraseña incorrecta', 'wrong password') : `dotrino-terminal: ${inv.message} (${inv.code})`)
+  // Ctrl+C cierra la invitación y la maestra antes de salir.
+  process.once('SIGINT', () => { conn.send({ type: 'vault-cancel' }); setTimeout(() => process.exit(130), 150) })
+  const mins = Math.round(inv.expiresInMs / 60000)
+  console.log(t(`\nEscanea este QR con la app Dotrino en el aparato que quieres admitir (válido ${mins} min):\n`, `\nScan this QR with the Dotrino app on the device you want to let in (valid ${mins} min):\n`))
+  console.log(qrToString(inv.url))
+  console.log(t('⚠ Este código deja abrir las consolas de este perfil. Escanéalo solo en un aparato tuyo.', '⚠ This code lets a device open the consoles of this profile. Scan it only on a device of yours.'))
+  console.log(t(`\nO abre esta dirección en el aparato:\n  ${inv.url}`, `\nOr open this address on the device:\n  ${inv.url}`))
+  if (inv.nearby) console.log(t('\nO, en un teléfono cerca, pulsa «Descubrir»: la invitación también se anuncia en tu red y por Bluetooth.', '\nOr, on a phone nearby, tap "Discover": the invitation is also announced on your network and over Bluetooth.'))
+  const code = await ask(t('\nEscribe el código de 6 cifras que enseña el aparato: ', '\nType the 6-digit code the device shows: '))
+  const r = await ask2({ type: 'vault-approve', code }, 'vault-approved', 60_000)
+  if (r.type === 'fail') die(t(`no se admitió: ${r.message}. Vuelve a empezar con: dotrino-terminal pair`, `not admitted: ${r.message}. Start again with: dotrino-terminal pair`))
+  console.log(t(`✓ Aparato admitido${r.deviceId ? ` (${r.deviceId})` : ''}: ya puede abrir las consolas de este perfil.`, `✓ Device admitted${r.deviceId ? ` (${r.deviceId})` : ''}: it can now open this profile's consoles.`))
+  conn.close()
 }
 
 /**
@@ -1388,6 +1467,7 @@ function interactive (conn, first, dir) {
 try {
   if (cmd === 'profiles') { await profiles(); process.exit(0) }
   if (cmd === 'link') { await link(); process.exit(0) }
+  if (cmd === 'pair') { await pair(); process.exit(0) }
   if (cmd === 'rename') { await rename(); process.exit(0) }
   if (cmd === 'lock') { await lock(); process.exit(0) }
   if (cmd === 'vscode') { vscode(); process.exit(0) }

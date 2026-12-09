@@ -96,6 +96,8 @@ declare module '@dotrino/remote-agent/agent' {
     reportIncident (i: { kind: string, about: string, tries: number }): Promise<{ id: string | null, approvers: number, blocked: boolean }>
     sendOwn (msg: { text?: string, file?: OwnFile | null, to?: string | null, ctx?: { title: string } | null, mid?: string | null }): Promise<{ id: string, sentTo: OwnDevice[], failed: Array<OwnDevice & { code: string, error: string }> }>
     ownDevices (): OwnDevice[]
+    /** La bóveda del perfil propio, si la carpeta la tiene (remote-agent ≥ 0.53.0). */
+    ownVault: import('@dotrino/remote-agent/own-profile').OwnVault | null
     close (): void
   }
   export function startRemoteAgent (opts?: {
@@ -123,6 +125,11 @@ declare module '@dotrino/vault/device-info' {
   export interface DeviceInfo { id: string, vault: string | null, scope: string[], record: number | null, legacyExpires: number | null, proxy: string | null, publickey: string, [k: string]: unknown }
   export function deviceInfo (link: { device?: { publickey?: string }, cert?: object, iss?: string, proxy?: string }, extra?: Record<string, unknown>): Promise<DeviceInfo>
   export function formatDeviceInfo (info: DeviceInfo): string
+}
+
+declare module '@dotrino/vault/terminal-qr' {
+  /** El QR listo para imprimir en la terminal, negro sobre blanco (@dotrino/vault ≥ 0.129.0). */
+  export function qrToString (text: string, quiet?: number): string
 }
 
 declare module '@dotrino/vault/service' {

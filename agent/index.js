@@ -45,6 +45,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { createRequire } from 'node:module'
 import { startRemoteAgent } from '@dotrino/remote-agent/agent'
+import { serveVaultRequest } from '@dotrino/remote-agent/own-profile'
 import { makeInbox, makeReplies, readForSend, replyLine, ENTER_DELAY_MS } from './own.js'
 import { dataDir, loadLink, LABEL } from './link.js'
 import { listTransports, netReport } from '@dotrino/proxy-client'
@@ -350,6 +351,9 @@ export async function netOf (far) {
  * @typedef {{ inbox: ReturnType<typeof makeInbox>, replies: ReturnType<typeof makeReplies>, hub: { get: (id: string) => any }, remote: () => import('@dotrino/remote-agent/agent').RemoteAgent | null }} OwnDeps
  */
 
+/** Con qué permisos entra un aparato admitido en el perfil propio (`dotrino-terminal pair`): firmar y abrir consolas. */
+const PAIR_CAPS = ['sign', 'terminal']
+
 /**
  * Las órdenes de `dotrino-terminal send` / `inbox` (own.js): mandar a tus otros aparatos y leer
  * lo que contestan. Devuelve true si el mensaje era una de ellas.
@@ -396,9 +400,10 @@ function serveOwn (session, msg, own) {
  * @param {SessionLike} session
  * @param {ConsoleHub} hub
  * @param {Far} far
- * @param {{ uploadsDir?: string | null, own?: OwnDeps | null }} [opts]
+ * @param {{ uploadsDir?: string | null, own?: OwnDeps | null, vault?: () => import('@dotrino/remote-agent/own-profile').OwnVault | null }} [opts]
+ *   `vault`: la bóveda del perfil propio, que corre remote-agent (`remote.ownVault`); por aquí se empareja.
  */
-export function serveLocal (session, hub, far, { uploadsDir = null, own = null } = {}) {
+export function serveLocal (session, hub, far, { uploadsDir = null, own = null, vault = () => null } = {}) {
   /** @type {Record<'message' | 'close', ((msg?: any) => void)[]>} */
   const h = { message: [], close: [] }
   /** @type {SessionLike} */
@@ -410,6 +415,7 @@ export function serveLocal (session, hub, far, { uploadsDir = null, own = null }
   session.on('message', (msg) => {
     if (!msg || typeof msg !== 'object') return
     if (mode !== 'far' && serveOwn(session, msg, own)) return
+    if (mode !== 'far' && serveVaultRequest(session, msg, vault(), { caps: PAIR_CAPS })) return
     if (mode !== 'far' && msg.type === 'machines') { far.list().then((list) => session.send({ type: 'machines', list })).catch(failed); return }
     if (mode !== 'far' && msg.type === 'net') { netOf(far).then((r) => session.send({ type: 'net', ...r })).catch(failed); return }
     if (mode !== 'far' && msg.type === 'far') { far.send(msg.machine, msg.msg).catch(failed); return }
@@ -464,7 +470,7 @@ export async function startAgent (opts = {}) {
   const inbox = makeInbox(path.join(dir, 'inbox'))
   const replies = makeReplies()
   const own = { inbox, replies, hub, remote: () => remote }
-  const local = await listenLocal({ dir, serve: (session) => serveLocal(session, hub, far, { uploadsDir, own }) })
+  const local = await listenLocal({ dir, serve: (session) => serveLocal(session, hub, far, { uploadsDir, own, vault: () => remote?.ownVault ?? null }) })
   let stopped = false
   /**
    * Una respuesta del messenger («Responder», con `re`): se teclea en la consola que mandó ese
@@ -530,14 +536,18 @@ export async function startAgent (opts = {}) {
   } else {
     // Sin enlace: se mira cada poco si aparece (`dotrino-terminal link` desde una ventana).
     // Al aparecer se enciende la parte remota SIN reiniciar, así las consolas abiertas siguen.
+    // Si arrancar falla se sigue mirando: con `link --own`, el enlace aparece un momento antes de
+    // que la orden suelte la bóveda, y abrirla en ese instante choca con su candado.
+    let trying = false
     const timer = watcher = setInterval(() => {
-      if (!loadLink(dir)) return
-      clearInterval(timer); watcher = null
+      if (trying || !loadLink(dir)) return
+      trying = true
       startRemote().then((r) => {
+        clearInterval(timer); watcher = null
         if (stopped) { r.close(); return }
         remote = r
         opts.onLinked?.(r)
-      }).catch((e) => opts.onLinkError?.(e))
+      }).catch((e) => opts.onLinkError?.(e)).finally(() => { trying = false })
     }, LINK_POLL_MS)
     timer.unref()
   }

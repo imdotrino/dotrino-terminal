@@ -49,6 +49,8 @@ dotrino-terminal --machine <id|nombre>   # abrir / attach / ls / kill, pero en o
 dotrino-terminal run [--machine <m>] [--cwd <dir>] -- <orden>  # una orden suelta, sin PTY: stdout y stderr aparte y su código de salida (agente ≥ 0.57 en esa máquina; los argumentos se unen con espacios, como ssh)
 dotrino-terminal profiles [--json]       # los perfiles (agentes con nombre) de esta máquina
 dotrino-terminal link [--name <n>]       # enlazar un perfil con tu bóveda
+dotrino-terminal link --own [--name <n>] # que el perfil sea su propia bóveda, con contraseña (≥ 0.66)
+dotrino-terminal pair [--name <n>]       # admitir otro aparato en ese perfil: QR + el código que enseña el aparato
 dotrino-terminal rename <perfil> [nuevo] # renombrarlo (mueve su carpeta y para su agente; mismo aparato)
 dotrino-terminal vscode [--name <n>]     # la terminal embebida de VS Code abre consolas de aquí (--off lo deshace)
 dotrino-terminal claude                  # Claude Code mantiene la tarjeta de su consola: skill + hooks en ~/.claude (--off lo deshace, --status lo dice)
@@ -103,6 +105,19 @@ Cada agente guarda su enlace en `~/.dotrino/agent/terminal-agent/<nombre>/`, el 
 carpeta concreta. El `link.json` guarda la llave privada: trátalo como una llave SSH.
 
 MIT.
+
+## Sin otra bóveda: el perfil es su propia bóveda (`link --own` / `pair`, 0.66.0)
+
+Un perfil no necesita otra bóveda (el PC, el teléfono). Con `dotrino-terminal link --own` el
+agente de ese perfil corre la suya, dentro de su carpeta (`<perfil>/vault/`), con la maestra
+sellada con una contraseña. Es `@dotrino/remote-agent/own-profile`: la bóveda es del agente
+remoto, no del terminal, y la abre `startRemoteAgent` al arrancar.
+
+Para abrir sus consolas desde otro aparato: `dotrino-terminal pair`. Pide la contraseña, enseña el
+QR (y lo anuncia en tu red y por Bluetooth para «Descubrir»), y espera el código de 6 cifras que
+enseña el aparato. Al admitirlo la maestra se vuelve a cerrar. El aparato entra con `sign` y
+`terminal`. Por el socket local van `{ type:'vault-pair', password }`, `{ type:'vault-approve', code }`
+y `{ type:'vault-cancel' }`.
 
 ## La nota de una consola (de qué va)
 
