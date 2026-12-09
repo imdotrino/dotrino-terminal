@@ -400,10 +400,11 @@ function serveOwn (session, msg, own) {
  * @param {SessionLike} session
  * @param {ConsoleHub} hub
  * @param {Far} far
- * @param {{ uploadsDir?: string | null, own?: OwnDeps | null, vault?: () => import('@dotrino/remote-agent/own-profile').OwnVault | null }} [opts]
+ * @param {{ uploadsDir?: string | null, own?: OwnDeps | null, vault?: () => import('@dotrino/remote-agent/own-profile').OwnVault | null, profileName?: string }} [opts]
  *   `vault`: la bóveda del perfil propio, que corre remote-agent (`remote.ownVault`); por aquí se empareja.
+ *   `profileName`: el nombre que el dueño le dio al perfil; el aparato que entra ve la cuenta con él.
  */
-export function serveLocal (session, hub, far, { uploadsDir = null, own = null, vault = () => null } = {}) {
+export function serveLocal (session, hub, far, { uploadsDir = null, own = null, vault = () => null, profileName = '' } = {}) {
   /** @type {Record<'message' | 'close', ((msg?: any) => void)[]>} */
   const h = { message: [], close: [] }
   /** @type {SessionLike} */
@@ -415,7 +416,7 @@ export function serveLocal (session, hub, far, { uploadsDir = null, own = null, 
   session.on('message', (msg) => {
     if (!msg || typeof msg !== 'object') return
     if (mode !== 'far' && serveOwn(session, msg, own)) return
-    if (mode !== 'far' && serveVaultRequest(session, msg, vault(), { caps: PAIR_CAPS })) return
+    if (mode !== 'far' && serveVaultRequest(session, msg, vault(), { caps: PAIR_CAPS, account: profileName })) return
     if (mode !== 'far' && msg.type === 'machines') { far.list().then((list) => session.send({ type: 'machines', list })).catch(failed); return }
     if (mode !== 'far' && msg.type === 'net') { netOf(far).then((r) => session.send({ type: 'net', ...r })).catch(failed); return }
     if (mode !== 'far' && msg.type === 'far') { far.send(msg.machine, msg.msg).catch(failed); return }
@@ -470,7 +471,7 @@ export async function startAgent (opts = {}) {
   const inbox = makeInbox(path.join(dir, 'inbox'))
   const replies = makeReplies()
   const own = { inbox, replies, hub, remote: () => remote }
-  const local = await listenLocal({ dir, serve: (session) => serveLocal(session, hub, far, { uploadsDir, own, vault: () => remote?.ownVault ?? null }) })
+  const local = await listenLocal({ dir, serve: (session) => serveLocal(session, hub, far, { uploadsDir, own, vault: () => remote?.ownVault ?? null, profileName: path.basename(dir) }) })
   let stopped = false
   /**
    * Una respuesta del messenger («Responder», con `re`): se teclea en la consola que mandó ese
