@@ -14,8 +14,10 @@ final class LiveDemoUITests: XCTestCase {
     private var web: XCUIElement { app.webViews.firstMatch }
 
     func testSignInOpenTheMachineAndType() throws {
-        let address = try XCTUnwrap(env["DEMO_ADDRESS"], "set TEST_RUNNER_DEMO_ADDRESS")
-        let password = try XCTUnwrap(env["DEMO_PASSWORD"], "set TEST_RUNNER_DEMO_PASSWORD")
+        // Live: it needs the reviewers' demo account. Without it, it is skipped (like the store shots).
+        guard let address = env["DEMO_ADDRESS"], let password = env["DEMO_PASSWORD"] else {
+            throw XCTSkip("live demo: set TEST_RUNNER_DEMO_ADDRESS and TEST_RUNNER_DEMO_PASSWORD")
+        }
         app.launch()
 
         // Profile menu → Sign in (the page of profile.dotrino.com, inside the app).
