@@ -1451,11 +1451,12 @@ function interactive (conn, first, dir) {
   // no hay panel de consolas con el que volver a ella ni cerrarla, así que cada terminal cerrada
   // dejaba una consola que nadie mira (dueño, 2026-10-13). Cerrar la terminal CIERRA su consola.
   // Una ventana de la app (`--tag`) nunca: aunque la app se lanzara desde una terminal de VS Code.
+  // Y solo si nadie más la mira (`alone`): abierta también en otra ventana, se suelta y sigue viva.
   const ownsConsole = process.env.TERM_PROGRAM === 'vscode' && !opt('--tag')
   for (const sig of ['SIGHUP', 'SIGTERM']) {
     process.on(sig, () => {
       if (!ownsConsole || !consoleId) { conn.close(); process.exit(0) }
-      conn.send({ type: 'close' })
+      conn.send({ type: 'close', alone: true })
       // Que la orden salga antes de soltar la conexión.
       setTimeout(() => { conn.close(); process.exit(0) }, 150)
     })

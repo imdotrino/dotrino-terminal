@@ -13,7 +13,8 @@
  *   cliente → agente: { type:'list' } · { type:'open', cols, rows, cwd?, tag? } ·
  *                     { type:'attach', id, cols, rows, keep? } · { type:'detach' } ·
  *                     { type:'input', data } · { type:'resize', cols, rows } · { type:'take' } ·
- *                     { type:'close' } (mata la consola enganchada) · { type:'kill', id } ·
+ *                     { type:'close', alone? } (mata la consola enganchada; con `alone`, solo si
+ *                       ninguna otra pantalla la mira, y si no la suelta) · { type:'kill', id } ·
  *                     { type:'move', id, before? } (el orden del panel; contesta con `consoles`) ·
  *                     { type:'note', id?, text?, task? } (de qué va una consola: `text` es la nota de
  *                       la persona y `task` la tarea que pone el programa; sin `id`, la enganchada;
@@ -261,7 +262,14 @@ export function serveSession (session, hub, { origin = 'remote', gate = null, up
     if (msg.type === 'resize') { takeSize(msg); current?.sizeFrom(viewer); return }
     // ⤢ «Usar el tamaño de esta pantalla»: se ajusta ahora, sin dejar nada fijado.
     if (msg.type === 'take') { current?.take(viewer); return }
-    if (msg.type === 'close') { if (current) hub.kill(current.id, viewer); return }
+    // `alone`: mátala solo si nadie más la mira; si la mira otra pantalla, esta solo la suelta
+    // (la terminal de VS Code cerrada no se lleva una consola abierta en otra ventana).
+    if (msg.type === 'close') {
+      if (!current) return
+      if (msg.alone && [...current.viewers].some((v) => v !== viewer)) { release(); return }
+      hub.kill(current.id, viewer)
+      return
+    }
     if (msg.type === 'kill') { if (!hub.kill(msg.id, viewer)) fail('no-console', 'that console no longer exists'); return }
     // La nota de una consola (de qué va): la escribe cualquier pantalla, o lo que corre dentro.
     if (msg.type === 'note') {

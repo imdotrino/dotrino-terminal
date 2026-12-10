@@ -86,6 +86,26 @@ test('la × (close) sí mata la consola, y quien vuelva se entera de que no exis
   assert.equal(b.sent.find((p) => p.type === 'fail').code, 'no-console')
 })
 
+test('close con alone: si otra pantalla la mira solo la suelta; si no, la mata', async () => {
+  const h = hub()
+  const a = fakeSession(); serveSession(a, h)              // la terminal de VS Code
+  a.deliver({ type: 'open', cols: 80, rows: 24 })
+  await until(() => a.sent.some((p) => p.type === 'attached'))
+  const id = a.sent.find((p) => p.type === 'attached').id
+  const b = fakeSession(); serveSession(b, h)              // la misma consola en otra ventana
+  b.deliver({ type: 'attach', id, cols: 80, rows: 24 })
+  await until(() => b.sent.some((p) => p.type === 'attached'))
+
+  a.deliver({ type: 'close', alone: true })
+  await until(() => h.list()[0]?.viewers === 1)
+  assert.equal(h.list().length, 1, 'sigue viva: la otra ventana la mira')
+  assert.ok(!b.sent.some((p) => p.type === 'exit'), 'la otra ventana no se entera de ningún cierre')
+
+  b.deliver({ type: 'close', alone: true })               // ahora es la única
+  await until(() => b.sent.some((p) => p.type === 'exit'))
+  assert.equal(h.list().length, 0)
+})
+
 test('dos aparatos mirando la misma consola ven lo mismo', async () => {
   const h = hub()
   const a = fakeSession(); serveSession(a, h)
