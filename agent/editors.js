@@ -116,18 +116,36 @@ export function applyToSettings (text, { profile, platform = platformKey(), file
 }
 
 /**
+ * El perfil de Dotrino que abre la terminal del editor: su `--name`, `null` si no lleva (el del
+ * agente sin nombre), o `undefined` si el editor no tiene el perfil «Dotrino».
+ * @param {string} text
+ * @param {{ platform?: string, file?: string }} [o]
+ * @returns {string | null | undefined}
+ */
+export function configuredProfile (text, { platform = platformKey(), file = 'settings.json' } = {}) {
+  if (!text.trim()) return undefined
+  const profiles = check(text, file)[`terminal.integrated.profiles.${platform}`]
+  const ours = profiles && typeof profiles === 'object' ? /** @type {Record<string, any>} */ (profiles)[PROFILE] : undefined
+  if (!ours) return undefined
+  const args = Array.isArray(ours.args) ? ours.args : []
+  const i = args.indexOf('--name')
+  return i >= 0 && typeof args[i + 1] === 'string' ? args[i + 1] : null
+}
+
+/**
  * Lo aplica a cada editor instalado. Devuelve `[{ name, settings, changed }]`. Sin ninguno,
  * lanza `no-editor`; un `settings.json` que no se puede leer lanza `bad-settings` y no se toca.
- * @param {{ profile: { path: string, args: string[] } | null, base?: string, platform?: string }} o
+ * @param {{ profile: { path: string, args: string[] } | null, base?: string, platform?: string, onlyConfigured?: boolean }} o
  */
-export function configureEditors ({ profile, base = configBase(), platform = platformKey() }) {
+export function configureEditors ({ profile, base = configBase(), platform = platformKey(), onlyConfigured = false }) {
   const editors = findEditors(base)
   if (!editors.length) throw fail('no-editor', `no editor found under ${base}`)
   // Primero se calcula todo: si uno falla, no se deja a medias a los demás.
-  const plan = editors.map((ed) => {
-    const before = fs.existsSync(ed.settings) ? fs.readFileSync(ed.settings, 'utf8') : ''
-    return { ...ed, before, after: applyToSettings(before, { profile, platform, file: ed.settings }) }
-  })
+  const read = editors.map((ed) => ({ ...ed, before: fs.existsSync(ed.settings) ? fs.readFileSync(ed.settings, 'utf8') : '' }))
+  // `onlyConfigured`: solo los editores que ya tienen el perfil «Dotrino» (cambiar de perfil de
+  // Dotrino no pone la terminal en un editor que no la tenía).
+  const chosen = onlyConfigured ? read.filter((ed) => configuredProfile(ed.before, { platform, file: ed.settings }) !== undefined) : read
+  const plan = chosen.map((ed) => ({ ...ed, after: applyToSettings(ed.before, { profile, platform, file: ed.settings }) }))
   return plan.map(({ name, settings, before, after }) => {
     const changed = after !== before && !(profile === null && !before.trim())
     if (changed) fs.writeFileSync(settings, after)

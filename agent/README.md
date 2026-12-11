@@ -58,6 +58,7 @@ dotrino-terminal link [--name <n>]       # enlazar un perfil con tu bóveda
 dotrino-terminal link --own [--name <n>] # que el perfil sea su propia bóveda, con contraseña (≥ 0.66)
 dotrino-terminal pair [--name <n>]       # admitir otro aparato en ese perfil: QR + el código que enseña el aparato
 dotrino-terminal rename <perfil> [nuevo] # renombrarlo (mueve su carpeta y para su agente; mismo aparato)
+dotrino-terminal default [perfil]        # con qué perfil abren la app de escritorio y VS Code (sin perfil: cuál usa cada uno)
 dotrino-terminal vscode [--name <n>]     # la terminal embebida de VS Code abre consolas de aquí (--off lo deshace)
 dotrino-terminal claude                  # Claude Code mantiene la tarjeta de su consola: skill + hooks en ~/.claude (--off lo deshace, --status lo dice)
 dotrino-terminal desktop update [--check] # actualiza la app de escritorio: baja, verifica la firma e instala

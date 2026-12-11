@@ -11,7 +11,7 @@ import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { parse } from 'jsonc-parser'
-import { applyToSettings, configureEditors, findEditors, terminalProfile, configBase, platformKey, PROFILE } from '../editors.js'
+import { applyToSettings, configureEditors, configuredProfile, findEditors, terminalProfile, configBase, platformKey, PROFILE } from '../editors.js'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const CLIENT = path.join(here, '../bin/terminal.js')
@@ -127,4 +127,26 @@ test('la orden: escribe el perfil con la ruta de este Node y de este script', { 
   const none = spawnSync(process.execPath, [CLIENT, 'vscode'], { env: { ...env, XDG_CONFIG_HOME: base() }, encoding: 'utf8' })
   assert.equal(none.status, 1)
   assert.match(none.stderr, /could not find/)
+})
+
+test('configuredProfile: el --name del perfil «Dotrino», null sin nombre, undefined si no está', () => {
+  const withName = applyToSettings('{}', { profile, platform: 'linux' })
+  assert.equal(configuredProfile(withName, { platform: 'linux' }), 'casa')
+  const noName = applyToSettings('{}', { profile: terminalProfile({ node: '/n', script: '/s' }), platform: 'linux' })
+  assert.equal(configuredProfile(noName, { platform: 'linux' }), null)
+  assert.equal(configuredProfile('{ "editor.fontSize": 12 }', { platform: 'linux' }), undefined)
+  assert.equal(configuredProfile('', { platform: 'linux' }), undefined)
+})
+
+test('configureEditors onlyConfigured: cambia el perfil donde ya está y no lo pone donde no estaba', () => {
+  const dir = base('Code', 'Cursor')
+  const code = path.join(dir, 'Code', 'User', 'settings.json')
+  const cursor = path.join(dir, 'Cursor', 'User', 'settings.json')
+  fs.writeFileSync(code, applyToSettings('{}', { profile, platform: 'linux' }))
+  fs.writeFileSync(cursor, '{ "editor.fontSize": 12 }\n')
+  const other = terminalProfile({ node: '/usr/bin/node', script: '/opt/terminal.js', name: 'movil' })
+  const done = configureEditors({ profile: other, base: dir, platform: 'linux', onlyConfigured: true })
+  assert.deepEqual(done.map((d) => d.name), ['VS Code'])
+  assert.equal(configuredProfile(fs.readFileSync(code, 'utf8'), { platform: 'linux' }), 'movil')
+  assert.equal(fs.readFileSync(cursor, 'utf8'), '{ "editor.fontSize": 12 }\n')
 })

@@ -17,6 +17,7 @@
  *   dotrino-terminal link --own [--name <n>]   le da al perfil su propia bóveda (sin depender de otra)
  *   dotrino-terminal pair [--name <n>]         admite otro aparato en el perfil propio (QR + código)
  *   dotrino-terminal rename <perfil> [nuevo]   renombra un perfil (para su agente si corre)
+ *   dotrino-terminal default [perfil]          el perfil con el que abren la app y VS Code
  *   dotrino-terminal lock [--name <n>]         pone o cambia la clave que piden los otros aparatos
  *   dotrino-terminal lock --off [--name <n>]   la quita
  *   dotrino-terminal vscode [--name <n>]       la terminal embebida de VS Code abre consolas de aquí
@@ -59,7 +60,7 @@ import { win32InputFilter } from '../win32-input.js'
 import { clipboardImage, uploadImage, typedPath } from '../clipboard.js'
 import { farMessage as farMessageFor } from '../far-messages.js'
 import { lockCommand, askHidden as askHiddenOrFail } from '../access.js'
-import { configureEditors, terminalProfile } from '../editors.js'
+import { configureEditors, configuredProfile, findEditors, terminalProfile } from '../editors.js'
 import { createOwnProfile, hasOwnProfile } from '@dotrino/remote-agent/own-profile'
 import { qrToString } from '@dotrino/vault/terminal-qr'
 
@@ -123,6 +124,8 @@ if (args.includes('-h') || args.includes('--help')) {
                                              (y lo anuncia en tu red y por Bluetooth) y pide el
                                              código que enseña el aparato
   dotrino-terminal rename <perfil> [nuevo]   renombra un perfil (para su agente: cierra sus consolas)
+  dotrino-terminal default [perfil]          el perfil con el que abren la app de escritorio y la
+                                             terminal de VS Code; sin perfil, dice cuál usa cada uno
   dotrino-terminal lock [--name <n>]         pone o cambia la clave (PIN o contraseña) que tus otros
                                              aparatos tienen que escribir para abrir consolas aquí
   dotrino-terminal lock --off [--name <n>]   quita la clave
@@ -190,6 +193,8 @@ Cerrar la ventana no cierra la consola: sigue abierta y se retoma después.`, `u
                                              the QR (also announced on your network and over
                                              Bluetooth) and asks for the code the device shows
   dotrino-terminal rename <profile> [new]    rename a profile (stops its agent: closes its consoles)
+  dotrino-terminal default [profile]         the profile the desktop app and the VS Code terminal
+                                             open in; without a profile, says which each one uses
   dotrino-terminal lock [--name <n>]         set or change the code (PIN or password) your other
                                              devices must type to open consoles here
   dotrino-terminal lock --off [--name <n>]   remove the code
@@ -324,6 +329,42 @@ async function profiles () {
     const what = p.linked ? `${t('aparato', 'device')} ${p.id} · ${t('bóveda', 'vault')} ${p.vault}` : t('sin enlazar (solo esta máquina)', 'not linked (this machine only)')
     console.log(`  ${p.name.padEnd(16)} ${what}`)
   }
+}
+
+/**
+ * `dotrino-terminal default [perfil]`: el perfil con el que abren la app de escritorio y la
+ * terminal de los editores. Sin perfil, dice cuál usa cada uno. Con perfil, lo guarda como el de la
+ * app (`last-profile`, el mismo que deja su menú) y lo pone en los editores que ya tienen el perfil
+ * «Dotrino» (a los que no lo tienen no se les pone: eso es `dotrino-terminal vscode`).
+ */
+async function defaultProfile () {
+  const name = args.slice(1).find((a) => !a.startsWith('--'))
+  const file = lastProfileFile()
+  if (name === undefined) {
+    let app = ''
+    try { app = fs.readFileSync(file, 'utf8').trim() } catch (e) { if (/** @type {Thrown} */ (e).code !== 'ENOENT') throw e }
+    console.log(`  ${t('app de escritorio', 'desktop app').padEnd(18)} ${app || t('(sin elegir: abre en «default»)', '(not chosen: opens in "default")')}`)
+    for (const ed of findEditors()) {
+      const text = fs.existsSync(ed.settings) ? fs.readFileSync(ed.settings, 'utf8') : ''
+      const p = configuredProfile(text, { file: ed.settings })
+      if (p !== undefined) console.log(`  ${ed.name.padEnd(18)} ${p || 'default'}`)
+    }
+    return
+  }
+  if (!isValidName(name)) die(t(`nombre de perfil no válido: ${name}`, `invalid profile name: ${name}`))
+  const names = (await listProfiles()).map((p) => p.name)
+  if (!names.includes(name)) die(t(`no hay un perfil «${name}» en esta máquina. Los que hay: ${names.join(', ') || '(ninguno)'}`, `there is no profile "${name}" on this machine. There are: ${names.join(', ') || '(none)'}`))
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  fs.writeFileSync(file, name)
+  console.log(`  ${t('app de escritorio', 'desktop app').padEnd(18)} ${name}  ${t('(las ventanas nuevas; las abiertas siguen en el suyo)', '(new windows; open ones stay in theirs)')}`)
+  /** @type {{ name: string, settings: string, changed: boolean }[]} */
+  let done = []
+  try {
+    done = configureEditors({ profile: terminalProfile({ node: process.execPath, script: fs.realpathSync(fileURLToPath(import.meta.url)), name }), onlyConfigured: true })
+  } catch (e) {
+    if (/** @type {Thrown} */ (e).code !== 'no-editor') throw e
+  }
+  for (const d of done) console.log(`  ${d.name.padEnd(18)} ${name}  ${t('(las terminales nuevas)', '(new terminals)')}`)
 }
 
 /** Pone (o quita, con `--off`) el perfil de terminal «Dotrino» en los editores instalados. */
@@ -1470,6 +1511,7 @@ try {
   if (cmd === 'link') { await link(); process.exit(0) }
   if (cmd === 'pair') { await pair(); process.exit(0) }
   if (cmd === 'rename') { await rename(); process.exit(0) }
+  if (cmd === 'default') { await defaultProfile(); process.exit(0) }
   if (cmd === 'lock') { await lock(); process.exit(0) }
   if (cmd === 'vscode') { vscode(); process.exit(0) }
   if (cmd === 'claude') { await claude(); process.exit(0) }
