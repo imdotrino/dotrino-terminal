@@ -50,7 +50,8 @@
             "macos": "bash desktop/scripts/release-macos.sh",
             "windows": "& ./desktop/scripts/release-windows.ps1"
           }
-        }
+        },
+        "agent-v": "agent"
       }
     }
   }
