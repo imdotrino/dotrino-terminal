@@ -66,6 +66,12 @@ Las máquinas se encuentran preguntándoles qué son (`probeAgents`): salen las 
 
 ## Estructura
 
+Los paquetes `@dotrino/*` no están en npmjs: salen del registro de Dotrino. Díselo a npm una vez por máquina:
+
+```bash
+npm config set @dotrino:registry https://dotrino-deps.s3.amazonaws.com/npm/
+```
+
 - **`index.html` + `src/`** — la PWA (Vite), `terminal.dotrino.com`. Una sola página con dos
   rutas (§5.1: informativa o administrativa, nunca las dos):
   - `/` — la portada: qué es, descargar la app, «Cómo instalar» al wiki. No toca la bóveda.

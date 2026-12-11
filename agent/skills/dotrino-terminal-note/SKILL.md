@@ -100,5 +100,5 @@ No hace falta decir qué consola: es la tuya.
   línea.
 - «el agente que corre es anterior a la 0.37.0 y no guarda tareas», o «el agente no contestó»:
   el agente de esta máquina es viejo. **No uses las otras formas como sustituto**: díselo al
-  usuario una vez (`npm i -g @dotrino/terminal-agent@latest` y reiniciarlo él) y sigue sin tarea.
+  usuario una vez (`npm i -g --@dotrino:registry=https://dotrino-deps.s3.amazonaws.com/npm/ @dotrino/terminal-agent@latest` y reiniciarlo él) y sigue sin tarea.
 - **Nunca reinicies el agente tú**: corres dentro de él y reiniciarlo cierra esta consola.
