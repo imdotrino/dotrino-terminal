@@ -51,6 +51,7 @@ import { fileURLToPath } from 'node:url'
 import { createRequire } from 'node:module'
 import { StringDecoder } from 'node:string_decoder'
 import { printUpdateNotice } from '@dotrino/update/notice'
+import { loadSources, sourcesFor, installCommand } from '@dotrino/update/sources'
 import { dataDir, loadLink, listProfiles, linkInteractive, LABEL } from '../link.js'
 import { resolveInstance, isValidName } from '@dotrino/remote-agent/instances'
 import readline from 'node:readline'
@@ -64,8 +65,8 @@ import { configureEditors, configuredProfile, findEditors, terminalProfile } fro
 import { createOwnProfile, hasOwnProfile } from '@dotrino/remote-agent/own-profile'
 import { qrToString } from '@dotrino/vault/terminal-qr'
 
-/** @type {{ version: string }} */
-const { version: VERSION } = createRequire(import.meta.url)('../package.json')
+/** @type {{ version: string, name: string }} */
+const { version: VERSION, name: PKG } = createRequire(import.meta.url)('../package.json')
 /** La conexión con el agente de esta máquina (`local.js`). */
 /** @typedef {Awaited<ReturnType<typeof connectLocal>>} Conn */
 // Lo que va tras «--» es de otro (la orden de `run`): no son opciones de dotrino-terminal.
@@ -138,6 +139,7 @@ if (args.includes('-h') || args.includes('--help')) {
                                              (--check solo mira si hay una)
   dotrino-terminal updates [--json]          dice si hay versión nueva de dotrino-terminal y de la app
                                              (--desktop <versión> es la app que tienes; no instala nada)
+  dotrino-terminal registry                  de qué registro se instala dotrino-terminal (lo usa la app)
   dotrino-terminal agents [--json]           qué agente corre en cada perfil, con qué versión y si va
                                              por detrás de la instalada
   dotrino-terminal network [--name <n>]      el uso de red del agente: por dónde va cada conexión con
@@ -210,6 +212,7 @@ Cerrar la ventana no cierra la consola: sigue abierta y se retoma después.`, `u
                                              (--check only looks for one)
   dotrino-terminal updates [--json]          say whether there is a new version of dotrino-terminal and of
                                              the app (--desktop <version> is the app you have; installs nothing)
+  dotrino-terminal registry                  the registry dotrino-terminal installs from (the app uses it)
   dotrino-terminal agents [--json]           which agent runs in each profile, its version and whether
                                              it is behind the installed one
   dotrino-terminal network [--name <n>]      the agent's network use: which path each connection with
@@ -440,7 +443,7 @@ async function updates () {
     return r.ok ? { current, latest: r.version, newer: isNewer(r.version, current) } : { current, error: r.reason }
   }
   /** @type {Record<string, { current: string, latest?: string, newer?: boolean, error?: string }>} */
-  const out = { agent: await one(VERSION, () => latestVersion({ source: 'npm', pkg: '@dotrino/terminal-agent', product: 'dotrino-terminal', version: VERSION })) }
+  const out = { agent: await one(VERSION, () => latestVersion({ source: 'npm', pkg: PKG, product: 'dotrino-terminal', version: VERSION })) }
   const app = opt('--desktop')
   if (app) {
     const { latestDesktop } = await import('../desktop.js')
@@ -454,6 +457,17 @@ async function updates () {
       : t(`${name}: al día (${x.current}).`, `${name}: up to date (${x.current}).`))
   say('dotrino-terminal', out.agent)
   if (out.desktop) say(t('La app', 'The app'), out.desktop)
+}
+
+/**
+ * De qué registro se instala este paquete, según el directorio de fuentes (CONVENCIONES §15.2).
+ * Lo pregunta la app de escritorio antes de correr npm: sin decírselo, npm va a npmjs, donde el
+ * paquete se quedó en la versión del 2026-12-10. No usa la red.
+ */
+function registry () {
+  const [url] = sourcesFor(loadSources().sources, { pkg: PKG }).npm
+  if (!url) die(t(`el directorio de fuentes no dice de dónde se instala ${PKG}`, `the sources directory does not say where ${PKG} installs from`))
+  console.log(`${url}/`)
 }
 
 /**
@@ -494,7 +508,7 @@ async function desktop () {
     const texts = {
       'could-not-check': t(`No se pudo mirar (${r.reason}). No es que estés al día: es que no se sabe.`, `Could not check (${r.reason}). That does not mean you are up to date: it is unknown.`),
       'node-too-old': t(`NO se instala nada: con este Node (${process.version}) no se puede comprobar la firma. Hace falta Node 22.12 o más reciente (o 20.19): https://nodejs.org`, `Nothing is installed: this Node (${process.version}) cannot check the signature. It needs Node 22.12 or newer (or 20.19): https://nodejs.org`),
-      NO_VERIFIER: t('NO se instala nada: a este programa le falta la pieza que comprueba la firma. Reinstálalo con: npm install -g @dotrino/terminal-agent', 'Nothing is installed: this program is missing the piece that checks the signature. Reinstall it with: npm install -g @dotrino/terminal-agent'),
+      NO_VERIFIER: t('NO se instala nada: a este programa le falta la pieza que comprueba la firma. Reinstálalo con:', 'Nothing is installed: this program is missing the piece that checks the signature. Reinstall it with:') + ' ' + installCommand(PKG),
       'not-writable': t(`NO se instala nada: no puedo escribir donde está la app (${r.reason}). Bájala de https://terminal.dotrino.com/`, `Nothing is installed: I cannot write where the app is (${r.reason}). Get it from https://terminal.dotrino.com/`)
     }
     const why = texts[r.code] || t(`NO se instala nada: ${r.reason}`, `Nothing is installed: ${r.reason}`)
@@ -1274,7 +1288,7 @@ function interactive (conn, first, dir) {
     out.write('\x1b]2;\x07')
     if (note) process.stderr.write(`\r\n${note}\r\n`)
     conn.close()
-    printUpdateNotice({ current: VERSION, source: 'npm', pkg: '@dotrino/terminal-agent', how: 'npx @dotrino/terminal-agent@latest' })
+    printUpdateNotice({ current: VERSION, source: 'npm', pkg: PKG, how: installCommand(PKG) })
       .finally(() => process.exit(code))
   }
 
@@ -1517,6 +1531,7 @@ try {
   if (cmd === 'claude') { await claude(); process.exit(0) }
   if (cmd === 'desktop') { await desktop(); process.exit(0) }
   if (cmd === 'updates') { await updates(); process.exit(0) }
+  if (cmd === 'registry') { registry(); process.exit(0) }
   if (cmd === 'agents') { await agents(); process.exit(0) }
   if (cmd === 'network') { await network(); process.exit(0) }
   if (cmd === 'restart') { await restart(); process.exit(0) }

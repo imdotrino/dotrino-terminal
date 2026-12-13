@@ -93,7 +93,7 @@ npm config set @dotrino:registry https://dotrino-deps.s3.amazonaws.com/npm/
   si no, `default`; si no, el primero enlazado; si no, el primero que exista). **Sin perfil** es
   el repliegue cuando no hay ninguno o falta el cliente, y el título lo dice: la shell del
   usuario directa, sin agente. «Herramientas → Instalar/Actualizar dotrino-terminal…» ESCRIBE
-  `npm install -g @dotrino/terminal-agent@latest` en la consola de la ventana, sin Enter (el
+  `npm install -g --@dotrino:registry=… @dotrino/terminal-agent@latest` en la consola de la ventana, sin Enter (el
   `.deb` no lo trae: la instalación la dispara la persona, a la vista, §15); si faltaba el
   cliente, la app lo busca cada 3 s y activa los perfiles al aparecer.
   «Herramientas → Actualizar dotrino-terminal y la app…» corre `dotrino-terminal desktop update --current <versión> --exe <binario>`

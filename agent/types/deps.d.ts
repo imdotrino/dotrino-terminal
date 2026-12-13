@@ -151,6 +151,13 @@ declare module '@dotrino/update' {
   export function isNewer (a: string, b: string): boolean
 }
 
+declare module '@dotrino/update/sources' {
+  export interface SourcesDirectory { default: { npm: readonly string[], releases: readonly string[] }, packages: Record<string, { npm?: string[], releases?: string[] }> }
+  export function loadSources (o?: { home?: string, env?: NodeJS.ProcessEnv }): { sources: SourcesDirectory }
+  export function sourcesFor (sources: SourcesDirectory, who?: { pkg?: string, repo?: string }): { npm: readonly string[], releases: readonly string[] }
+  export function installCommand (pkg: string, o?: { version?: string, sudo?: boolean }): string
+}
+
 declare module '@dotrino/update/fetch' {
   export interface ReleaseAsset { name: string, url: string, size?: number }
   export function pickAsset (assets: ReleaseAsset[], match: { kind: string, re: RegExp, when?: () => boolean }[]):

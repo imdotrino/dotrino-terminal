@@ -37,6 +37,9 @@ mod unwrap;
 
 const CLIENT: &str = "dotrino-terminal";
 const CLIENT_PKG: &str = "@dotrino/terminal-agent";
+/// El registro de la PRIMERA instalación, cuando no hay cliente a quien preguntárselo. Con cliente
+/// lo dice él (`dotrino-terminal registry`, el directorio de fuentes, CONVENCIONES §15.2).
+const SEED_REGISTRY: &str = "https://dotrino-deps.s3.amazonaws.com/npm/";
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// «Ayuda → Cómo se usa»: la página del wiki de esta app, en el idioma del sistema.
 fn help_url() -> &'static str {
@@ -130,6 +133,37 @@ const CLAUDE_CLIENT: (u32, u32, u32) = (0, 44, 0);
 const AGENTS_CLIENT: (u32, u32, u32) = (0, 45, 0);
 /// El primer cliente con `network`: el uso de red del agente.
 const NET_CLIENT: (u32, u32, u32) = (0, 46, 0);
+
+/// El primer cliente con `registry`: de qué registro se instala.
+const REGISTRY_CLIENT: (u32, u32, u32) = (0, 71, 0);
+
+/// De qué registro instala npm el cliente. Sin decírselo iría a npmjs, donde el paquete se quedó en
+/// la 0.67.5: el botón «actualizar» ponía siempre esa y la app seguía ofreciendo la nueva. Un
+/// cliente anterior a `registry` (o ninguno) no lo sabe decir: la semilla. Uno que sí lo sabe y
+/// falla es un error, y se enseña.
+fn client_registry(launch: Option<&Launch>) -> Result<String, String> {
+    let Some(launch) = launch.filter(|l| l.version.is_some_and(|v| v >= REGISTRY_CLIENT)) else {
+        return Ok(SEED_REGISTRY.to_string());
+    };
+    let out = command(&launch.program)
+        .arg("registry")
+        .env("PATH", &launch.path)
+        .stdin(std::process::Stdio::null())
+        .output()
+        .map_err(|e| format!("dotrino-terminal registry: {e}"))?;
+    let url = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    if !out.status.success() || !url.starts_with("https://") {
+        return Err(format!("dotrino-terminal registry: {}", String::from_utf8_lossy(&out.stderr).trim()));
+    }
+    Ok(url)
+}
+
+/// Lo que se le pasa a npm para instalar el cliente: en qué carpeta (la del que la app arranca, no
+/// la del npm del PATH) y de qué registro, solo para `@dotrino`.
+fn install_args(prefix: Option<&Path>, registry: &str) -> String {
+    let prefix = prefix.map(|p| format!(" --prefix {}", sh_quote(&p.to_string_lossy()))).unwrap_or_default();
+    format!("install -g{prefix} {} {CLIENT_PKG}@latest", sh_quote(&format!("--@dotrino:registry={registry}")))
+}
 
 /// La versión del cliente sin ejecutarlo (ejecutarlo podría levantar un agente): su package.json,
 /// junto al script al que apunta el enlace de npm (`…/@dotrino/terminal-agent/bin/terminal.js`).
@@ -422,6 +456,17 @@ mod tests {
     }
 
     use super::{client_prefix, drop_target, panel_lines};
+
+    /// Sin el registro, npm va a npmjs y vuelve a poner la versión vieja.
+    #[test]
+    fn the_client_installs_from_our_registry_in_its_own_folder() {
+        let registry = super::client_registry(None).unwrap();
+        assert_eq!(registry, super::SEED_REGISTRY);
+        assert_eq!(
+            super::install_args(Some(std::path::Path::new("/h/.dotrino/npm")), &registry),
+            "install -g --prefix '/h/.dotrino/npm' '--@dotrino:registry=https://dotrino-deps.s3.amazonaws.com/npm/' @dotrino/terminal-agent@latest"
+        );
+    }
 
     #[test]
     fn client_prefix_is_the_npm_folder_the_client_lives_in() {
@@ -1365,10 +1410,7 @@ fn resolve() -> Result<Launch, String> {
     let program = match std::env::var_os("DOTRINO_TERMINAL_BIN") {
         Some(p) => Some(PathBuf::from(p)).filter(|p| is_executable(p)).ok_or_else(|| format!("DOTRINO_TERMINAL_BIN: {}", t("no es un ejecutable", "not an executable")))?,
         None => find_in(&path, CLIENT).ok_or_else(|| {
-            t(
-                "Para usar perfiles, instala dotrino-terminal: npm install -g @dotrino/terminal-agent",
-                "To use profiles, install dotrino-terminal: npm install -g @dotrino/terminal-agent",
-            )
+            format!("{} npm {}", t("Para usar perfiles, instala dotrino-terminal:", "To use profiles, install dotrino-terminal:"), install_args(None, SEED_REGISTRY))
         })?,
     };
     let version = client_version(&program);
@@ -2853,16 +2895,25 @@ impl App {
                 // Tras una actualización anterior sin reiniciar, Linux nombra el binario «… (deleted)».
                 let exe = std::env::current_exe().map(|p| p.to_string_lossy().trim_end_matches(" (deleted)").to_string()).unwrap_or_default();
                 let no_client = t("La app no se actualizó: hace falta dotrino-terminal para bajarla y comprobarla.", "The app was not updated: dotrino-terminal is needed to download and check it.");
-                // En la carpeta del cliente que la app arranca, no en la del npm del PATH.
-                let prefix = self.launch.as_ref().ok().and_then(|l| client_prefix(&l.program)).map(|p| format!(" --prefix {}", sh_quote(&p.to_string_lossy()))).unwrap_or_default();
+                let launch = self.launch.as_ref().ok();
+                let registry = match client_registry(launch) {
+                    Ok(r) => r,
+                    Err(e) => {
+                        if let Some(w) = self.windows.get_mut(&id) {
+                            w.error = Some(e);
+                        }
+                        return Task::none();
+                    }
+                };
+                let install = install_args(launch.and_then(|l| client_prefix(&l.program)).as_deref(), &registry);
                 let script = if cfg!(windows) {
                     format!(
-                        "$env:PATH = {}; if (Get-Command npm.cmd -ErrorAction SilentlyContinue) {{ Write-Host '$ npm install -g{prefix} {CLIENT_PKG}@latest'; npm.cmd install -g{prefix} {CLIENT_PKG}@latest; if ($LASTEXITCODE -eq 0) {{ Write-Host; Write-Host {} }} else {{ Write-Host; Write-Host {} }} }} else {{ Write-Host {} }}; Write-Host; if (Get-Command dotrino-terminal.cmd -ErrorAction SilentlyContinue) {{ Write-Host '$ dotrino-terminal desktop update'; dotrino-terminal.cmd desktop update --current {VERSION} --exe {} }} else {{ Write-Host {} }}; Write-Host; Write-Host {}; [void][Console]::ReadLine()",
-                        sh_quote(&path), sh_quote(&ok), sh_quote(&fail), sh_quote(&no_npm), sh_quote(&exe), sh_quote(&no_client), sh_quote(&close)
+                        "$env:PATH = {}; if (Get-Command npm.cmd -ErrorAction SilentlyContinue) {{ Write-Host {}; npm.cmd {install}; if ($LASTEXITCODE -eq 0) {{ Write-Host; Write-Host {} }} else {{ Write-Host; Write-Host {} }} }} else {{ Write-Host {} }}; Write-Host; if (Get-Command dotrino-terminal.cmd -ErrorAction SilentlyContinue) {{ Write-Host '$ dotrino-terminal desktop update'; dotrino-terminal.cmd desktop update --current {VERSION} --exe {} }} else {{ Write-Host {} }}; Write-Host; Write-Host {}; [void][Console]::ReadLine()",
+                        sh_quote(&path), sh_quote(&format!("$ npm {install}")), sh_quote(&ok), sh_quote(&fail), sh_quote(&no_npm), sh_quote(&exe), sh_quote(&no_client), sh_quote(&close)
                     )
                 } else { format!(
-                    "PATH={}; export PATH; if command -v npm >/dev/null; then echo \"\\$ npm install -g{prefix} {CLIENT_PKG}@latest\"; npm install -g{prefix} {CLIENT_PKG}@latest && echo && echo {} || {{ echo; echo {}; }}; else echo {}; fi; echo; if command -v dotrino-terminal >/dev/null; then echo '$ dotrino-terminal desktop update'; dotrino-terminal desktop update --current {VERSION} --exe {}; else echo {}; fi; echo; echo {}; read _",
-                    sh_quote(&path), sh_quote(&ok), sh_quote(&fail), sh_quote(&no_npm), sh_quote(&exe), sh_quote(&no_client), sh_quote(&close)
+                    "PATH={}; export PATH; if command -v npm >/dev/null; then echo {}; npm {install} && echo && echo {} || {{ echo; echo {}; }}; else echo {}; fi; echo; if command -v dotrino-terminal >/dev/null; then echo '$ dotrino-terminal desktop update'; dotrino-terminal desktop update --current {VERSION} --exe {}; else echo {}; fi; echo; echo {}; read _",
+                    sh_quote(&path), sh_quote(&format!("$ npm {install}")), sh_quote(&ok), sh_quote(&fail), sh_quote(&no_npm), sh_quote(&exe), sh_quote(&no_client), sh_quote(&close)
                 ) };
                 self.awaiting_client = true;
                 self.run_aside(id, script, t("Actualizar", "Update"))
