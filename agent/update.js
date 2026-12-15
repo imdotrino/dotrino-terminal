@@ -42,7 +42,7 @@ export function vaultHooks ({ dir, product = PKG, log = console.log, load = load
   const now = () => {
     const link = load(dir)
     if (!link?.device || !link.cert || !link.iss) return null
-    return make({ product, log, proxyUrl: link.proxy || 'wss://proxy.dotrino.com', masterPubkey: link.iss, device: link.device, cert: link.cert })
+    return make({ product, log, proxyUrl: link.proxy || 'wss://proxy.dotrino.com', masterPubkey: link.iss, device: link.device, cert: link.cert, acta: link.acta })
   }
   return {
     // true = sí · false = no, o pasó el día sin respuesta · lanza = no se pudo preguntar.

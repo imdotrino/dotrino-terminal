@@ -138,7 +138,7 @@ declare module '@dotrino/vault/service' {
     onUpdated: (u: { version: string, from?: string }) => Promise<void>
     onNeedsRoot: (u: { version: string, from?: string }) => Promise<void>
   }
-  export function vaultUpdateHooks (o: { product: string, log?: (m: string) => void, dir?: string, proxyUrl?: string, masterPubkey?: string, device?: object, cert?: object }): UpdateHooks
+  export function vaultUpdateHooks (o: { product: string, log?: (m: string) => void, dir?: string, proxyUrl?: string, masterPubkey?: string, device?: object, cert?: object, acta?: object | null }): UpdateHooks
 }
 
 declare module '@dotrino/update' {

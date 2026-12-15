@@ -14,7 +14,7 @@ import { startSelfUpdate, vaultHooks, PKG, REPO, releaseTag } from '../update.js
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..')
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'ta-update-'))
-const link = { device: { publickey: 'PUB', privateJwk: {} }, cert: { seq: 3 }, iss: 'MASTER', proxy: 'wss://p.example' }
+const link = { device: { publickey: 'PUB', privateJwk: {} }, cert: { seq: 3 }, iss: 'MASTER', proxy: 'wss://p.example', acta: { seq: 7, members: [] } }
 const agentWith = (n) => {
   const consoles = new Map(Array.from({ length: n }, (_, i) => [String(i), {}]))
   return { consoles: { consoles }, closed: 0, close () { this.closed++ } }
@@ -90,6 +90,8 @@ test('a la bóveda se le habla con la conexión del enlace, leído cada vez', as
     assert.equal(o.version, '2.0.0')
     assert.equal(o.masterPubkey, 'MASTER')
     assert.equal(o.proxyUrl, 'wss://p.example')
+    // Sin el acta no se sabe a qué bóveda sellar (`no-vault-key`), y en claro ya no sale.
+    assert.deepEqual(o.acta, current.acta)
   }
   assert.equal(calls[1][1].cert.seq, 3)
   assert.equal(calls[2][1].cert.seq, 4, 'usa el papel que hay AHORA en el disco')
