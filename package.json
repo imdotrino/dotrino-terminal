@@ -16,7 +16,7 @@
     "@dotrino/install": "0.3.3",
     "@dotrino/nav": "0.3.0",
     "@dotrino/notifications": "0.7.2",
-    "@dotrino/proxy-client": "0.82.0",
+    "@dotrino/proxy-client": "0.82.2",
     "@dotrino/remote-agent": "0.44.0",
     "@dotrino/reputation": "0.12.4",
     "@dotrino/store": "0.12.4",
