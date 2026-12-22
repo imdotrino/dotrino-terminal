@@ -17,7 +17,7 @@ dotrino-terminal send "Listo el render, ¿te gusta?"                    # solo t
 dotrino-terminal send --file /tmp/preview.mp4 "Vista previa del vídeo"  # con un archivo
 dotrino-terminal send --file voz.ogg --to "Teléfono"                   # a un aparato, por su nombre
 dotrino-terminal send --devices                                        # a quién se le puede mandar
-dotrino-terminal send --wait --file clip.mp3 "Escúchalo"               # espera hasta 60 s el acuse
+dotrino-terminal send --to "Tablet" --no-wait "Sigo con el render"      # sin esperar el acuse
 ```
 
 - **Hasta 8 MB por archivo.** Para un vídeo largo, manda una vista previa: recórtalo y bájale la
@@ -27,7 +27,11 @@ dotrino-terminal send --wait --file clip.mp3 "Escúchalo"               # espera
   abre: **MP4 (H.264/AAC), WebM, MP3, M4A, OGG/Opus**. Otro formato llega como archivo para bajar.
   El tipo sale de la extensión; `--mime <tipo>` lo fuerza.
 - `«-»` como texto lo lee de la entrada estándar.
-- Contesta a quién salió (`enviado a: …`). Con `--json`, el `id` del mensaje y la lista.
+- **«salió para» no es «le llegó».** Con `--to` espera el acuse (60 s, más 20 s por MB) y dice `recibido en: …`
+  o `sin acuse…`; solo lo primero quiere decir que le llegó. Sin acuse se sigue intentando 7 días, también tras
+  reiniciar el agente. Sin `--to` va a todos y no se espera (`--wait` lo pide); un archivo de más de 768 KB
+  a todos abre un túnel por aparato y los proveedores lo bloquean: a uno, con `--to`.
+- Con `--json`, el `id` del mensaje, la lista y, si se esperó, `acked`.
 
 ## Leer lo que contesta
 

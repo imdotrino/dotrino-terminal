@@ -112,8 +112,10 @@ if (args.includes('-h') || args.includes('--help')) {
                                              vídeo, imagen… (tope: 8 MB si el aparato está
                                              apagado, 25 MB por el proxio, sin tope en directo);
                                              --to elige uno por su nombre en el acta; --devices
-                                             los lista; --wait espera el acuse; «-» lee el texto
-                                             de la entrada estándar
+                                             los lista; con --to espera el acuse y dice si le
+                                             llegó (--no-wait no lo espera; --wait lo espera
+                                             también sin --to); «-» lee el texto de la entrada
+                                             estándar
   dotrino-terminal inbox [--wait [s]] [--since <id>] [--json]
                                              lo que te contestaron desde tus aparatos; --wait espera
                                              a lo siguiente que llegue (300 s si no dices cuánto)
@@ -182,8 +184,9 @@ Cerrar la ventana no cierra la consola: sigue abierta y se retoma después.`, `u
                                              image… (most: 8 MB if the device is off, 25 MB
                                              through the proxy, no limit direct); --to picks one
                                              by its name in the record; --devices lists them;
-                                             --wait waits for the receipt; "-" reads the text from
-                                             standard input
+                                             with --to it waits for the receipt and says whether
+                                             it got there (--no-wait does not; --wait also waits
+                                             without --to); "-" reads the text from standard input
   dotrino-terminal inbox [--wait [s]] [--since <id>] [--json]
                                              what your devices answered; --wait waits for the next
                                              one to arrive (300 s unless you say how long)
@@ -1147,7 +1150,7 @@ async function sendOwnCmd () {
   }
   /** @type {string[]} */
   const words = []
-  const flags = new Set([...SEND_VALUED, '--wait', '--json', '--devices'])
+  const flags = new Set([...SEND_VALUED, '--wait', '--no-wait', '--json', '--devices'])
   for (let i = 1; i < args.length; i++) {
     if (SEND_VALUED.has(args[i])) { i++; continue }
     if (args[i].startsWith('--') && !flags.has(args[i])) die(t(`no conozco ${args[i]}: no se mandó nada.`, `unknown option ${args[i]}: nothing was sent.`))
@@ -1167,25 +1170,34 @@ async function sendOwnCmd () {
   }, 'own-sent', 120_000 + Math.ceil(fileSize / 100_000) * 1000)
   /** @type {string[]} */
   let by = []
-  if (args.includes('--wait')) {
+  // QUE SALGA NO ES QUE LLEGUE (dueño, 2026-12-22: «no llega nada al messenger», con el comando
+  // diciendo «enviado»). A un aparato por su nombre se espera el acuse sin pedirlo; `--no-wait` lo quita.
+  const waits = !args.includes('--no-wait') && (args.includes('--wait') || !!opt('--to'))
+  const waitS = 60 + Math.ceil(fileSize / (1024 * 1024)) * 20
+  if (waits) {
     // El acuse llega cuando el aparato lo abrió; si está apagado, cuando se encienda. Se espera un rato.
-    const until = Date.now() + 60_000
+    const until = Date.now() + waitS * 1000
     while (Date.now() < until && by.length < r.sentTo.length) {
       await new Promise((resolve) => setTimeout(resolve, 1000))
       by = (await ownRequest(conn, { type: 'own-acked', id: r.id }, 'own-acked')).by
     }
   }
   conn.close()
-  if (args.includes('--json')) { console.log(JSON.stringify({ ...r, ...(args.includes('--wait') ? { acked: by } : {}) }, null, 2)); return }
+  if (args.includes('--json')) { console.log(JSON.stringify({ ...r, ...(waits ? { acked: by } : {}) }, null, 2)); return }
   /** @param {{ pub: string, label: string | null }} d */
   const name = (d) => d.label || d.pub.slice(0, 24)
-  console.log(t(`enviado a: ${r.sentTo.map(name).join(', ')}`, `sent to: ${r.sentTo.map(name).join(', ')}`))
+  console.log(t(`salió para: ${r.sentTo.map(name).join(', ')}${waits ? '' : ' (sin confirmar que llegó)'}`, `on its way to: ${r.sentTo.map(name).join(', ')}${waits ? '' : ' (not confirmed as received)'}`))
   for (const f of r.failed) console.error(t(`no salió para ${name(f)}: ${f.error} (${f.code})`, `not sent to ${name(f)}: ${f.error} (${f.code})`))
-  if (args.includes('--wait')) {
+  if (waits) {
     const got = r.sentTo.filter((/** @type {{ pub: string }} */ d) => by.includes(d.pub))
-    console.log(got.length
-      ? t(`recibido en: ${got.map(name).join(', ')}`, `received on: ${got.map(name).join(', ')}`)
-      : t('ningún aparato lo acusó en 60 s (espera en la cola del proxio 24 h).', 'no device acknowledged it within 60 s (it waits in the proxy queue for 24 h).'))
+    const not = r.sentTo.filter((/** @type {{ pub: string }} */ d) => !by.includes(d.pub))
+    if (got.length) console.log(t(`recibido en: ${got.map(name).join(', ')}`, `received on: ${got.map(name).join(', ')}`))
+    if (not.length) {
+      const list = not.map(name).join(', ')
+      console.error(opt('--to')
+        ? t(`sin acuse en ${waitS} s de: ${list}. Se sigue intentando 7 días.`, `no receipt within ${waitS} s from: ${list}. It keeps trying for 7 days.`)
+        : t(`sin acuse en ${waitS} s de: ${list}. Espera en la cola del proxio 24 h.`, `no receipt within ${waitS} s from: ${list}. It waits in the proxy queue for 24 h.`))
+    }
   }
 }
 
