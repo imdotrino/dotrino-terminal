@@ -86,7 +86,9 @@ declare module '@dotrino/remote-agent/agent' {
   export interface OwnFile { name: string, mime: string, data: Uint8Array, w?: number, h?: number }
   /** Lo que llega de otro aparato de la cuenta, ya autenticado contra el acta. */
   /** `re` (remote-agent ≥ 0.46.0): el mensaje al que contesta («Responder» del messenger). */
-  export interface OwnMessage { id: string, from: string, label: string | null, text: string, ts: number, file: OwnFile | null, queued: boolean, re: string | null }
+  export interface OwnMessage { id: string, from: string, label: string | null, text: string, ts: number, file: OwnFile | null, queued: boolean, re: string | null, chat: OwnChat | null }
+  /** Un hilo aparte del messenger (remote-agent ≥ 0.56.0): por `id`, con ese título. */
+  export interface OwnChat { id: string, title: string }
   export interface OwnDevice { pub: string, label: string | null }
   export interface RemoteAgent {
     machine: string
@@ -94,7 +96,7 @@ declare module '@dotrino/remote-agent/agent' {
     master: string
     client: import('@dotrino/proxy-client').WebSocketProxyClient
     reportIncident (i: { kind: string, about: string, tries: number }): Promise<{ id: string | null, approvers: number, blocked: boolean }>
-    sendOwn (msg: { text?: string, file?: OwnFile | null, to?: string | null, ctx?: { title: string } | null, mid?: string | null }): Promise<{ id: string, sentTo: OwnDevice[], failed: Array<OwnDevice & { code: string, error: string }> }>
+    sendOwn (msg: { text?: string, file?: OwnFile | null, to?: string | null, ctx?: { title: string } | null, chat?: OwnChat | null, mid?: string | null }): Promise<{ id: string, sentTo: OwnDevice[], failed: Array<OwnDevice & { code: string, error: string }> }>
     ownDevices (): OwnDevice[]
     /** La bóveda del perfil propio, si la carpeta la tiene (remote-agent ≥ 0.53.0). */
     ownVault: import('@dotrino/remote-agent/own-profile').OwnVault | null
@@ -194,4 +196,8 @@ declare module '@dotrino/update/npm' {
 declare module '@dotrino/update/notice' {
   /** Imprime por stderr si hay versión nueva (una vez al día). Devuelve si imprimió algo. */
   export function printUpdateNotice (opts?: { current?: string, source?: string, pkg?: string, product?: string, how?: string }): Promise<boolean>
+}
+
+declare module '@dotrino/vault/atrest' {
+  export function atRestFor (dir: string): { encrypt (s: string): string, decrypt (s: string): string }
 }

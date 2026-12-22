@@ -7,7 +7,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { makeInbox, makeReplies, replyLine, readForSend, mimeOf, cleanName, pruneInbox, INBOX_KEEP_MS, REPLIES_MAX } from '../own.js'
+import { makeInbox, makeReplies, listStore, consoleChat, namedChat, consoleOfChat, replyLine, readForSend, mimeOf, cleanName, pruneInbox, INBOX_KEEP_MS, REPLIES_MAX } from '../own.js'
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'own-'))
 
@@ -105,4 +105,35 @@ test('lo que se teclea por una respuesta es una sola línea, con la ruta del arc
   r.remember('m', 'c', 'hola')
   assert.equal(r.saidOf('m'), 'hola')
   assert.equal(r.saidOf('otro'), '')
+})
+
+test('la bandeja y lo mandado sobreviven a un reinicio, cifrados, y dicen a qué contesta cada cosa', async () => {
+  const d = tmp()
+  const open = () => {
+    const replies = makeReplies(listStore(d, 'sent-said'))
+    return { replies, inbox: makeInbox(path.join(d, 'inbox'), { store: listStore(d, 'inbox-list'), saidOf: replies.saidOf }) }
+  }
+  const one = open()
+  assert.deepEqual(await one.inbox.read(), [])
+  one.replies.remember('m1', null, 'Vista previa del 55')     // mandado desde fuera de una consola
+  one.inbox.add({ id: 'a', from: 'P', label: 'Tablet', text: 'aprobado', ts: 1, file: null, queued: false, re: 'm1', chat: { id: 'named:x', title: 'Videos' } })
+  const two = open()
+  const [e] = await two.inbox.read({ unread: true })
+  assert.deepEqual([e.text, e.about, e.chat, e.read], ['aprobado', 'Vista previa del 55', 'Videos', false])
+  assert.equal(two.replies.consoleOf('m1'), null)
+  const three = open()
+  assert.deepEqual(await three.inbox.read({ unread: true }), [])   // ya se leyó
+  assert.equal((await three.inbox.read())[0].read, true)
+  assert.equal(three.inbox.add({ id: 'a', from: 'P', label: 'Tablet', text: 'aprobado', ts: 1, file: null, queued: true }), undefined)   // la cola lo repite tras reiniciar
+  for (const f of ['sent-said', 'inbox-list']) assert.doesNotMatch(fs.readFileSync(path.join(d, f), 'latin1'), /aprobado|Vista/)
+})
+
+test('cada consola, su subchat: por su id aunque cambie el título; el de fuera, por su nombre', () => {
+  const c = { id: 'abc', n: 3, subject: '', title: 'bash' }
+  assert.deepEqual(consoleChat(c), { id: 'console:abc', title: 'bash' })
+  assert.equal(consoleOfChat(consoleChat({ ...c, subject: 'Arreglar X' })), 'abc')
+  assert.equal(namedChat('Videos').id, namedChat(' videos ').id)
+  assert.equal(consoleOfChat(namedChat('Videos')), null)
+  assert.equal(consoleOfChat(null), null)
+  assert.match(namedChat('Vídeos ñ').id, /^[\x21-\x7e]{1,64}$/)
 })

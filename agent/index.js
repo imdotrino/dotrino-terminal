@@ -47,7 +47,7 @@ import path from 'node:path'
 import { createRequire } from 'node:module'
 import { startRemoteAgent } from '@dotrino/remote-agent/agent'
 import { serveVaultRequest } from '@dotrino/remote-agent/own-profile'
-import { makeInbox, makeReplies, readForSend, replyLine, ENTER_DELAY_MS } from './own.js'
+import { makeInbox, makeReplies, listStore, consoleChat, namedChat, consoleOfChat, readForSend, replyLine, ENTER_DELAY_MS } from './own.js'
 import { dataDir, loadLink, LABEL } from './link.js'
 import { listTransports, netReport } from '@dotrino/proxy-client'
 import { shortId } from './far.js'
@@ -380,15 +380,17 @@ function serveOwn (session, msg, own) {
   if (msg.type === 'own-send') {
     (async () => {
       const file = msg.path ? readForSend(msg.path, typeof msg.mime === 'string' ? msg.mime : null) : null
-      // Desde una consola: el mensaje lleva su título (encima de la burbuja), y se apunta que salió
-      // de ella, para que la respuesta vuelva ahí (makeReplies).
+      // CADA CONSOLA, SU SUBCHAT (dueño, 2026-12-22: «preferiría tener un chat por terminal»): el
+      // mensaje va en el `chat` de su consola y lo que se escriba ahí vuelve a ella. Quien manda desde
+      // fuera de una consola puede dar el suyo (`--chat`); sin él, va al chat de la máquina.
+      // Se apunta qué decía y de qué consola salió, para que la respuesta vuelva ahí (makeReplies).
       // Se apunta ANTES de mandar: a once aparatos tarda más de lo que el dueño tarda en contestar.
       const c = typeof msg.console === 'string' && msg.console ? own.hub.get(msg.console) : null
       const mid = globalThis.crypto.randomUUID()
-      if (c) own.replies.remember(mid, c.id, (typeof msg.text === 'string' && msg.text) || (file ? `[archivo: ${file.name}]` : ''))
+      own.replies.remember(mid, c?.id ?? null, (typeof msg.text === 'string' && msg.text) || (file ? `[archivo: ${file.name}]` : ''))
       const r = await /** @type {import('@dotrino/remote-agent/agent').RemoteAgent} */ (remote).sendOwn({
         text: typeof msg.text === 'string' ? msg.text : '', file, to: typeof msg.to === 'string' && msg.to ? msg.to : null,
-        ctx: c ? { title: c.subject || c.title || `#${c.n}` } : null, mid
+        chat: typeof msg.chat === 'string' && msg.chat ? namedChat(msg.chat) : c ? consoleChat(c) : null, mid
       })
       session.send({ type: 'own-sent', ...r })
     })().catch(failed)
@@ -396,7 +398,7 @@ function serveOwn (session, msg, own) {
   }
   if (msg.type === 'own-acked') { session.send({ type: 'own-acked', id: msg.id, by: own.inbox.acked(String(msg.id || '')) }); return true }
   if (msg.type === 'own-inbox') {
-    own.inbox.read({ since: msg.since ?? null, waitMs: Number(msg.waitMs) || 0 })
+    own.inbox.read({ since: msg.since ?? null, waitMs: Number(msg.waitMs) || 0, unread: msg.unread === true })
       .then((list) => session.send({ type: 'own-inbox', list })).catch(failed)
     return true
   }
@@ -475,30 +477,31 @@ export async function startAgent (opts = {}) {
   // Las consolas de las otras máquinas de la cuenta, para las ventanas de esta (far.js).
   const far = makeFar({ dir, loadLink: () => loadLink(dir), kind: LABEL })
   const uploadsDir = path.join(dir, 'uploads')
-  // Lo que le contestan tus otros aparatos (own.js), en memoria; sus archivos, en `inbox/`.
-  const inbox = makeInbox(path.join(dir, 'inbox'))
-  const replies = makeReplies()
+  // Lo que le contestan tus otros aparatos (own.js), cifrado en disco; sus archivos, en `inbox/`.
+  const replies = makeReplies(listStore(dir, 'sent-said'))
+  const inbox = makeInbox(path.join(dir, 'inbox'), { store: listStore(dir, 'inbox-list'), saidOf: replies.saidOf })
   const own = { inbox, replies, hub, remote: () => remote }
   const local = await listenLocal({ dir, serve: (session) => serveLocal(session, hub, far, { uploadsDir, own, vault: () => remote?.ownVault ?? null, profileName: path.basename(dir) }) })
   let stopped = false
   /**
-   * Una respuesta del messenger («Responder», con `re`): se teclea en la consola que mandó ese
-   * mensaje, como si la escribiera el dueño. Solo en una consola con tarjeta (la puso Claude con
+   * Lo que el dueño escribe para una consola —en su subchat, o con «Responder» a algo que ella
+   * mandó— se teclea en ella, como si lo escribiera él. Solo en una consola con tarjeta (la puso Claude con
    * `dotrino-terminal note --title`): en una shell suelta el texto se ejecutaría como una orden. Si
    * no hay a dónde, se le dice al aparato que contestó; la respuesta queda en la bandeja igual.
-   * @param {import('./own.js').InboxEntry} e
+   * @param {import('./own.js').InboxEntry} e @param {string | null} id la consola
+   * @param {import('./own.js').Chat | null} chat el subchat donde lo escribió
    */
-  const answerInConsole = (e) => {
-    const id = e.re ? replies.consoleOf(e.re) : null
+  const answerInConsole = (e, id, chat) => {
     const c = id ? hub.get(id) : null
     const line = replyLine(e, e.re ? replies.saidOf(e.re) : '')
     if (c && c.subject && line) {
       c.write(line)
       setTimeout(() => { try { c.write('\r') } catch (err) { console.error('[terminal-agent] could not press Enter for a reply:', /** @type {Thrown} */ (err).message) } }, ENTER_DELAY_MS)
+      inbox.markRead(e.id)
       return
     }
     const why = !id ? 'no sé de qué consola salió ese mensaje (¿se reinició el agente?)' : !c ? 'esa consola ya se cerró' : 'esa consola no tiene una sesión de Claude con tarjeta'
-    remote?.sendOwn({ text: `No escribí tu respuesta en ninguna consola: ${why}. Quedó en «dotrino-terminal inbox».`, to: e.from })
+    remote?.sendOwn({ text: `No escribí tu respuesta en ninguna consola: ${why}. Quedó en «dotrino-terminal inbox».`, to: e.from, chat })
       .catch((err) => console.error('[terminal-agent] could not say where a reply went:', /** @type {Thrown} */ (err).message))
   }
   const startRemote = () => startRemoteAgent({
@@ -515,7 +518,9 @@ export async function startAgent (opts = {}) {
     onOwnMessage: (m) => {
       let e = null
       try { e = inbox.add(m) } catch (err) { console.error('[terminal-agent] could not keep a message from', m.label || m.from.slice(0, 24), '-', /** @type {Thrown} */ (err).message) }
-      if (e?.re) answerInConsole(e)
+      // Lo que vuelve a algo mandado desde fuera de una consola (o a un chat propio) es de la bandeja.
+      const id = consoleOfChat(m.chat) ?? (m.re ? replies.consoleOf(m.re) : null)
+      if (e && (id || (m.re && !replies.saidOf(m.re)))) answerInConsole(e, id, m.chat)
     },
     onOwnAck: (id, from) => inbox.ack(id, from)
   })

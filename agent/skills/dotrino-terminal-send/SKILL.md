@@ -31,12 +31,15 @@ dotrino-terminal send --to "Tablet" --no-wait "Sigo con el render"      # sin es
   o `sin acuse…`; solo lo primero quiere decir que le llegó. Sin acuse se sigue intentando 7 días, también tras
   reiniciar el agente. Sin `--to` va a todos y no se espera (`--wait` lo pide); un archivo de más de 768 KB
   a todos abre un túnel por aparato y los proveedores lo bloquean: a uno, con `--to`.
+- **Cada consola tiene su propio hilo en el messenger**, con el título de su tarjeta. Desde fuera de una consola,
+  `--chat "Videos"` manda a un hilo con ese nombre (el mismo nombre, el mismo hilo).
 - Con `--json`, el `id` del mensaje, la lista y, si se esperó, `acked`.
 
 ## Leer lo que contesta
 
 ```bash
-dotrino-terminal inbox                 # lo que llegó desde que arrancó el agente
+dotrino-terminal inbox                 # todo lo que llegó; «•» es lo que nadie había leído
+dotrino-terminal inbox --unread        # solo lo que falta leer (y lo deja leído)
 dotrino-terminal inbox --wait 600      # espera hasta 10 min a lo siguiente que llegue
 dotrino-terminal inbox --since <id>    # solo lo posterior a ese mensaje
 dotrino-terminal inbox --json
@@ -44,10 +47,10 @@ dotrino-terminal inbox --json
 
 Si contesta con un archivo, sale la ruta donde se guardó (`<perfil>/inbox/`, se borra a los 7 días).
 
-**Si el dueño pulsa «Responder» en tu mensaje, su respuesta te llega escrita en esta consola**, como un
-mensaje suyo normal que empieza por `[Respuesta a «…»]` con lo que decía tu mensaje (el título de tu tarjeta sale encima de tu mensaje en el messenger, para que sepa de
-qué sesión es). No hace falta `inbox` para eso; `inbox` es para lo que conteste sin «Responder».
-La bandeja vive en memoria: reiniciar el agente la vacía.
+**Lo que el dueño escriba en el hilo de esta consola te llega escrito aquí**, como un mensaje suyo normal; si pulsó
+«Responder», empieza por `[Respuesta a «…»]` con lo que decía tu mensaje. No hace falta `inbox` para eso; `inbox` es
+para lo que conteste a un hilo de `--chat` o al de la máquina. Cada entrada dice a qué contesta (`about` con `--json`).
+La bandeja se guarda cifrada: sigue ahí al reiniciar el agente.
 
 ## Cuándo no
 

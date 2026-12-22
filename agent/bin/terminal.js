@@ -106,19 +106,23 @@ if (args.includes('-h') || args.includes('--help')) {
   dotrino-terminal note --title <texto>      pone el TÍTULO de la consola en vez del de la shell
                                              (solo o junto a --task); --title '' devuelve el de la shell
                                              (--id <id> para otra consola; --json para leerla una máquina)
-  dotrino-terminal send [--to <aparato>] [--file <ruta>] [texto…]
+  dotrino-terminal send [--to <aparato>] [--chat <nombre>] [--file <ruta>] [texto…]
                                              le manda a tus otros aparatos (el messenger del
                                              teléfono) un texto y, si quieres, un archivo: audio,
                                              vídeo, imagen… (tope: 8 MB si el aparato está
                                              apagado, 25 MB por el proxio, sin tope en directo);
                                              --to elige uno por su nombre en el acta; --devices
-                                             los lista; con --to espera el acuse y dice si le
+                                             los lista; cada consola tiene su propio hilo en el
+                                             messenger y, fuera de una, --chat <nombre> lo da;
+                                             con --to espera el acuse y dice si le
                                              llegó (--no-wait no lo espera; --wait lo espera
                                              también sin --to); «-» lee el texto de la entrada
                                              estándar
-  dotrino-terminal inbox [--wait [s]] [--since <id>] [--json]
-                                             lo que te contestaron desde tus aparatos; --wait espera
-                                             a lo siguiente que llegue (300 s si no dices cuánto)
+  dotrino-terminal inbox [--unread] [--wait [s]] [--since <id>] [--json]
+                                             lo que te contestaron desde tus aparatos, a qué
+                                             contesta y, con «•», lo que nadie había leído;
+                                             --unread enseña solo eso; --wait espera a lo siguiente
+                                             que llegue (300 s si no dices cuánto)
   dotrino-terminal profiles [--json]         los perfiles de esta máquina
   dotrino-terminal link [--name <n>]         enlaza un perfil con tu bóveda
   dotrino-terminal link --own [--name <n>]   le da al perfil SU PROPIA bóveda, con contraseña: no
@@ -178,18 +182,22 @@ Cerrar la ventana no cierra la consola: sigue abierta y se retoma después.`, `u
   dotrino-terminal note --title <text>       set the console's TITLE instead of the shell's (alone
                                              or with --task); --title '' gives the shell's back
                                              (--id <id> for another console; --json for a machine to read)
-  dotrino-terminal send [--to <device>] [--file <path>] [text…]
+  dotrino-terminal send [--to <device>] [--chat <name>] [--file <path>] [text…]
                                              send your other devices (the messenger on your phone)
                                              a text and, if you want, a file: audio, video,
                                              image… (most: 8 MB if the device is off, 25 MB
                                              through the proxy, no limit direct); --to picks one
                                              by its name in the record; --devices lists them;
+                                             each console has its own thread in the messenger;
+                                             outside a console, --chat <name> gives one;
                                              with --to it waits for the receipt and says whether
                                              it got there (--no-wait does not; --wait also waits
                                              without --to); "-" reads the text from standard input
-  dotrino-terminal inbox [--wait [s]] [--since <id>] [--json]
-                                             what your devices answered; --wait waits for the next
-                                             one to arrive (300 s unless you say how long)
+  dotrino-terminal inbox [--unread] [--wait [s]] [--since <id>] [--json]
+                                             what your devices answered, what each one answers and,
+                                             with «•», what nobody had read; --unread shows only
+                                             those; --wait waits for the next one to arrive (300 s
+                                             unless you say how long)
   dotrino-terminal profiles [--json]         this machine's profiles
   dotrino-terminal link [--name <n>]         link a profile with your vault
   dotrino-terminal link --own [--name <n>]   give the profile ITS OWN vault, with a password: it
@@ -1135,7 +1143,7 @@ async function ownRequest (conn, msg, type, ms = 30_000) {
 }
 
 /** Las banderas de `send` que llevan valor (lo demás es el texto). */
-const SEND_VALUED = new Set(['--to', '--file', '--mime', '--dir', '--name'])
+const SEND_VALUED = new Set(['--to', '--file', '--mime', '--chat', '--dir', '--name'])
 
 /** `dotrino-terminal send`: un texto y, si se quiere, un archivo a tus otros aparatos. */
 async function sendOwnCmd () {
@@ -1166,6 +1174,7 @@ async function sendOwnCmd () {
     // Desde una consola, cuál: la respuesta que el dueño dé con «Responder» vuelve a ella.
     type: 'own-send', text, ...(file ? { path: path.resolve(file) } : {}),
     ...(process.env.DOTRINO_TERMINAL_CONSOLE ? { console: process.env.DOTRINO_TERMINAL_CONSOLE } : {}),
+    ...(opt('--chat') ? { chat: opt('--chat') } : {}),
     ...(opt('--to') ? { to: opt('--to') } : {}), ...(opt('--mime') ? { mime: opt('--mime') } : {})
   }, 'own-sent', 120_000 + Math.ceil(fileSize / 100_000) * 1000)
   /** @type {string[]} */
@@ -1206,13 +1215,14 @@ async function inboxCmd () {
   const conn = await ownConn()
   const i = args.indexOf('--wait')
   const secs = i >= 0 ? (Number(args[i + 1]) > 0 ? Number(args[i + 1]) : 300) : 0
-  const r = await ownRequest(conn, { type: 'own-inbox', since: opt('--since') ?? null, waitMs: secs * 1000 }, 'own-inbox', secs * 1000 + 30_000)
+  const r = await ownRequest(conn, { type: 'own-inbox', since: opt('--since') ?? null, waitMs: secs * 1000, unread: args.includes('--unread') }, 'own-inbox', secs * 1000 + 30_000)
   conn.close()
   if (args.includes('--json')) { console.log(JSON.stringify(r.list, null, 2)); return }
   if (!r.list.length) { if (!secs) console.log(t('no hay mensajes.', 'no messages.')); return }
   for (const m of r.list) {
     const when = new Date(m.ts).toLocaleString()
-    console.log(`[${when}] ${m.device || m.from.slice(0, 24)} (${m.id}):`)
+    console.log(`${m.read ? ' ' : '•'} [${when}] ${m.device || m.from.slice(0, 24)}${m.chat ? ` · ${m.chat}` : ''} (${m.id}):`)
+    if (m.re) console.log(`  ↪ ${m.about ? `«${m.about.replace(/\s+/g, ' ').slice(0, 120)}»` : t('a un mensaje que ya no recuerdo', 'to a message I no longer remember')}`)
     if (m.text) console.log('  ' + m.text.split('\n').join('\n  '))
     if (m.file) console.log(`  📎 ${m.file.name} (${m.file.mime}, ${m.file.size} B) → ${m.file.path}`)
   }
