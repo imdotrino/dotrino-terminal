@@ -9,6 +9,7 @@ import com.dotrino.sdk.PhoneIdentity
 import com.dotrino.sdk.Profile
 import com.dotrino.sdk.webrtc.WebRtcDirect
 import com.dotrino.sdk.DotrinoNetwork
+import com.dotrino.sdk.Mailbox
 import com.dotrino.sdk.ProxyConnection
 import com.dotrino.sdk.RemoteAgent
 import com.dotrino.terminal.term.Terminal
@@ -90,6 +91,40 @@ const val FETCH_MAX = 50L * 1024 * 1024
 
 /** A file of the machine, brought whole: [path] is where it is there, [name] its name. */
 class Fetched(val name: String, val path: String, val bytes: ByteArray)
+
+/** Too big for the server, with no direct channel nor mailbox (`Mailbox` of dotrino-native). */
+const val NEEDS_DIRECT = "needs-direct-or-config"
+
+/** Why a piece could not leave: too big for the server, or the connection dropped. */
+private fun sendProblem(e: Exception) = if ((e as? Mailbox.MailboxError)?.code == NEEDS_DIRECT) NEEDS_DIRECT else "lost"
+
+/**
+ * Why the machine turned this phone away (`missing-cap`, `blocked`, `not-in-record`…), or null if [e]
+ * is something else. A greeting's refusal arrives with the code `refused` and an open session's with
+ * the agent's own; in both the reason is what follows `unauthorized: ` (dotrino-remote-agent).
+ */
+fun refusalOf(e: Throwable): String? {
+    if (e !is RemoteAgent.RemoteAgentError || e.code !in setOf("refused", "unauthorized", "blocked")) return null
+    val said = e.message.orEmpty()
+    if (!said.startsWith("unauthorized: ")) return null
+    return said.removePrefix("unauthorized: ").substringBefore(' ').ifEmpty { null }
+}
+
+/** Refusals only the vault can undo: trying again by itself would ask forever. */
+val FINAL_REFUSALS = setOf("missing-cap", "blocked")
+
+fun refusalText(why: String): String = when (why) {
+    "missing-cap" -> t("err.missingCap")
+    "blocked" -> t("err.blocked")
+    else -> t("err.unauthorized", "why" to why)
+}
+
+/** What the user reads of an error (the PWA's `errorText`): by its code; one without it, as it comes. */
+fun errorText(e: Throwable): String {
+    refusalOf(e)?.let { return refusalText(it) }
+    if ((e as? RemoteAgent.RemoteAgentError)?.code == "unknown-session") return t("err.unknownSession")
+    return e.message ?: e.toString()
+}
 
 interface Channel {
     fun send(payload: JsonObject)
@@ -380,7 +415,7 @@ object Consoles {
             val s = openSession(p, tab.machine)
             ui.post { tab.bind(s.channel(), tab.screenCols, tab.screenRows, tab.consoleId); changed() }
         } catch (e: Exception) {
-            ui.post { tab.lostWith(e.message) }
+            ui.post { tab.failedWith(e) }
         } finally { tab.resumeLock.unlock() }
     }
 
@@ -517,7 +552,7 @@ object Consoles {
             heardAt = SystemClock.elapsedRealtime()
             screenCols = cols; screenRows = rows
             off = ch.onMessage { m -> post { handle(m) } }
-            offError = ch.onError { e -> post { if (state == State.OPEN || state == State.CONNECTING) lostWith(e.message) } }
+            offError = ch.onError { e -> post { if (state == State.OPEN || state == State.CONNECTING) failedWith(e) } }
             resuming = resume != null
             // Coming back over a new session is not opening the console: it keeps the size it has.
             if (resume != null) send("attach", resume, keep = true)
@@ -697,7 +732,7 @@ object Consoles {
                     put("type", "file"); put("up", u.up); put("seq", u.seq); put("data", data)
                     if (u.end >= u.bytes.size) put("last", true)
                 }) ?: throw IllegalStateException("no channel")
-            } catch (_: Exception) { upload = null; onImage(null, "lost") }
+            } catch (e: Exception) { upload = null; onImage(null, sendProblem(e)) }
         }
 
         /** The machine has not acknowledged a piece in a long while: an older terminal never answers. */
@@ -722,7 +757,7 @@ object Consoles {
             try {
                 channel?.send(buildJsonObject { put("type", "fetch"); put("id", f.id); put("path", f.path); put("seq", f.seq) })
                     ?: throw IllegalStateException("no channel")
-            } catch (_: Exception) { endFetch(null, "lost") }
+            } catch (e: Exception) { endFetch(null, sendProblem(e)) }
         }
 
         private fun gotPiece(f: Fetch, m: JsonObject) {
@@ -862,6 +897,16 @@ object Consoles {
             attempts++
             retryJob?.cancel()
             retryJob = scope.launch { delay(wait); resume(this@Tab) }
+        }
+
+        /**
+         * The session broke, or coming back failed. If the machine turned this phone away and only
+         * the vault can change that, it is said and nothing is tried until the user asks ([retry]).
+         */
+        internal fun failedWith(e: Throwable) {
+            val why = refusalOf(e)
+            if (why !in FINAL_REFUSALS) return lostWith(e.message)
+            retryJob?.cancel(); release(); state = State.FAILED; note = why; onChange()
         }
 
         /** Try again by hand, from the tab's note: now. */

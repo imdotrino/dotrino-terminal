@@ -257,7 +257,7 @@ class MainActivity : Activity() {
                 status?.visibility = View.GONE
                 active = tab; render()
             } catch (e: Exception) {
-                status?.apply { visibility = View.VISIBLE; text = t("machine.failed", "why" to (e.message ?: e.toString())) }
+                status?.apply { visibility = View.VISIBLE; text = t("machine.failed", "why" to errorText(e)) }
             }
         }
     }
@@ -750,7 +750,7 @@ class MainActivity : Activity() {
             Consoles.Tab.State.LOCKED -> t("code.note")
             Consoles.Tab.State.LOST -> t("tab.lost")
             Consoles.Tab.State.EXITED -> if (tab.note == "no-console") t("tab.gone") else t("tab.exited")
-            Consoles.Tab.State.FAILED -> t("tab.failed", "why" to (tab.note ?: "?"))
+            Consoles.Tab.State.FAILED -> tab.note.let { if (it != null && it in FINAL_REFUSALS) refusalText(it) else t("tab.failed", "why" to (it ?: "?")) }
         }
         note.visibility = if (text == null) View.GONE else View.VISIBLE
         note.text = text.orEmpty()
@@ -923,7 +923,7 @@ class MainActivity : Activity() {
                     if (active === tab && view != null) view!!.paste(typed)
                     else tab.input(if (tab.terminal.bracketedPaste) "\u001b[200~$typed\u001b[201~" else typed)
                     toast(t("image.sent"))
-                } else toast(t(when (problem) { "timeout" -> "image.old"; "too-big" -> "image.big"; "not-image" -> "image.not"; "lost" -> "image.lost"; else -> "image.fail" }))
+                } else toast(t(when (problem) { "timeout" -> "image.old"; "too-big" -> "image.big"; "not-image" -> "image.not"; "lost" -> "image.lost"; NEEDS_DIRECT -> "err.needsDirect"; else -> "image.fail" }))
             }
             if (!tab.sendImage(bytes)) { toast(t("image.noConsole")); return@launch }
             // A machine with an older terminal never answers: after a while without a piece
@@ -996,7 +996,7 @@ class MainActivity : Activity() {
             if (f != null) scope.launch { handOver(f, share) }
             else toast(t(when (problem) {
                 "timeout" -> "file.old"; "no-file", "not-file" -> "file.none"; "is-dir" -> "file.dir"; "too-big" -> "file.big"
-                "no-read" -> "file.noread"; "no-cwd" -> "file.nocwd"; "changed" -> "file.changed"; "lost" -> "file.lost"
+                "no-read" -> "file.noread"; "no-cwd" -> "file.nocwd"; "changed" -> "file.changed"; "lost" -> "file.lost"; NEEDS_DIRECT -> "err.needsDirect"
                 else -> "file.fail"
             }))
         }

@@ -470,6 +470,55 @@ class TabTest {
         assertEquals(null to "timeout", got)
     }
 
+    // ---------- The machine turns this phone away; too big for the server ----------
+
+    private fun refused(said: String, code: String = "refused") = com.dotrino.sdk.RemoteAgent.RemoteAgentError(said, code)
+
+    @Test fun aRefusalIsReadFromTheGreetingAndFromAnOpenSession() {
+        assertEquals("missing-cap", refusalOf(refused("unauthorized: missing-cap terminal")))
+        assertEquals("missing-cap", refusalOf(refused("unauthorized: missing-cap", "unauthorized")))
+        assertEquals("blocked", refusalOf(refused("unauthorized: blocked")))
+        assertEquals("not-in-record", refusalOf(refused("unauthorized: not-in-record")))
+        assertNull(refusalOf(refused("incomplete handshake")))
+        assertNull(refusalOf(refused("unknown or expired session", "unknown-session")))
+        assertNull(refusalOf(Exception("unauthorized: missing-cap")))
+        assertTrue(errorText(refused("unauthorized: missing-cap terminal")).contains("+terminal"))
+        assertEquals("incomplete handshake", errorText(refused("incomplete handshake")))
+    }
+
+    @Test fun withoutThePermissionTheTabSaysItAndDoesNotKeepTrying() {
+        val t = Consoles.Tab(Machine(other, "PC"), me) { it() }
+        var fail: (Exception) -> Unit = {}
+        t.bind(object : Channel {
+            override fun send(payload: JsonObject) {}
+            override fun onMessage(l: (JsonObject) -> Unit): () -> Unit = {}
+            override fun onError(l: (Exception) -> Unit): () -> Unit { fail = l; return {} }
+            override fun close() {}
+        }, 50, 20, null)
+        fail(refused("unauthorized: missing-cap", "unauthorized"))
+        assertEquals(Consoles.Tab.State.FAILED, t.state); assertEquals("missing-cap", t.note)
+    }
+
+    @Test fun aPieceTooBigForTheServerIsNotTakenForADroppedConnection() {
+        val t = Consoles.Tab(Machine(other, "PC"), me) { it() }
+        var big = false
+        var say: (JsonObject) -> Unit = {}
+        t.bind(object : Channel {
+            override fun send(payload: JsonObject) { if (big) throw com.dotrino.sdk.Mailbox.MailboxError("too big", NEEDS_DIRECT) }
+            override fun onMessage(l: (JsonObject) -> Unit): () -> Unit { say = l; return {} }
+            override fun onError(l: (Exception) -> Unit): () -> Unit = {}
+            override fun close() {}
+        }, 50, 20, null)
+        say(attached(console("a", 1, 50, 20, watchers = 1, by = me)))
+        big = true
+        var image: String? = null; var file: String? = null
+        t.onImage = { _, problem -> image = problem }; t.onFetch = { _, problem -> file = problem }
+        assertTrue(t.sendImage(ByteArray(10))); assertTrue(t.fetchFile("/tmp/x"))
+        assertEquals(NEEDS_DIRECT, image); assertEquals(NEEDS_DIRECT, file)
+    }
+
+    @Test fun everyTextIsInBothLanguages() { assertEquals(emptySet<String>(), I18n.missing()) }
+
     @Test fun withoutAConsoleOnScreenNoImageStarts() {
         val (t, ch) = tab()
         assertFalse(t.sendImage(ByteArray(10)))

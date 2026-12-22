@@ -85,6 +85,11 @@ object I18n {
         "file.changed" to "El archivo cambió mientras llegaba: inténtalo de nuevo.",
         "file.lost" to "Se cortó la conexión y el archivo no llegó. Inténtalo de nuevo.",
         "file.fail" to "No se pudo traer el archivo.",
+        "err.missingCap" to "Este aparato no tiene el permiso «terminal». Dáselo en tu bóveda: dotrino-vault caps <ID> +terminal",
+        "err.blocked" to "Un aprobador bloqueó este aparato; se desbloquea en la bóveda",
+        "err.unauthorized" to "No autorizado: {why}",
+        "err.unknownSession" to "La máquina ya no conoce esta sesión; vuelve a conectar",
+        "err.needsDirect" to "Es demasiado grande para pasar por el servidor. En la misma red funciona; si no, configura un TURN o un buzón en tu bóveda.",
     )
     private val en = mapOf(
         "machines.title" to "Your machines",
@@ -160,6 +165,11 @@ object I18n {
         "file.changed" to "The file changed while it was coming: try again.",
         "file.lost" to "The connection dropped and the file did not arrive. Try again.",
         "file.fail" to "Could not get the file.",
+        "err.missingCap" to "This device lacks the «terminal» permission. Grant it in your vault: dotrino-vault caps <ID> +terminal",
+        "err.blocked" to "An approver blocked this device; unblock it from the vault",
+        "err.unauthorized" to "Unauthorized: {why}",
+        "err.unknownSession" to "The machine no longer knows this session; reconnect",
+        "err.needsDirect" to "It is too large to go through the server. On the same network it works; otherwise set up a TURN server or a mailbox in your vault.",
     )
 
     fun t(key: String, vararg vars: Pair<String, Any>): String {
