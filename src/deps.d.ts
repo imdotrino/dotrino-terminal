@@ -4,7 +4,7 @@
 
 declare module '@dotrino/remote-agent/client' {
   export class RemoteAgentClient {
-    constructor (link: object, opts: { agentPubkey: string, proxyUrl?: string })
+    constructor (link: object, opts: { agentPubkey: string, kind?: string, proxyUrl?: string })
     /** La llave de la sesión: existe desde que la máquina contestó el saludo. */
     key: CryptoKey | null
     on (ev: 'message', cb: (payload: any) => void): () => void
@@ -22,7 +22,7 @@ declare module '@dotrino/remote-agent/discover' {
   export function probeAgents (
     client: { on: Function, sendByPubkey: Function },
     subs: string[],
-    opts?: { timeoutMs?: number },
+    opts?: { timeoutMs?: number, kind?: string },
   ): Promise<Map<string, { kind: string | null }>>
 }
 

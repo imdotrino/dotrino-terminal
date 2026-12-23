@@ -41,10 +41,10 @@ const CODES = new Map()
 export class AgentClient {
   /**
    * @param {object} link  el enlace de este aparato (vault.js: getLink / getSelfLink).
-   * @param {{ agentPubkey:string, proxyUrl?:string }} opts
+   * @param {{ agentPubkey:string, kind:string, proxyUrl?:string }} opts
    */
-  constructor (link, { agentPubkey, proxyUrl }) {
-    this.rc = new RemoteAgentClient(link, { agentPubkey, proxyUrl })
+  constructor (link, { agentPubkey, kind, proxyUrl }) {
+    this.rc = new RemoteAgentClient(link, { agentPubkey, kind, proxyUrl })
     /** @type {string | null} */
     this.consoleId = null
     /** @type {(data:string)=>void} */ this.onData = () => {}

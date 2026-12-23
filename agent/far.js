@@ -72,7 +72,7 @@ async function discoverReal ({ link, dir, kind, state }) {
     state.probe = new WebSocketProxyClient({ url: cl.proxy, enableWebRTC: false, autoReconnect: true })
     await state.probe.connect()
   }
-  const found = await probeAgents(state.probe, members.map((m) => m.sub))
+  const found = await probeAgents(state.probe, members.map((m) => m.sub), { kind })
   /** @type {Found[]} */
   const out = []
   for (const m of members) {
@@ -84,10 +84,10 @@ async function discoverReal ({ link, dir, kind, state }) {
 
 /**
  * Una sesión con el agente de otra máquina.
- * @param {{ link: DotrinoDeviceLink, dir: string, sub: string, loadLink?: () => DotrinoDeviceLink | null }} o
+ * @param {{ link: DotrinoDeviceLink, dir: string, kind: string, sub: string, loadLink?: () => DotrinoDeviceLink | null }} o
  * @returns {Promise<RemoteAgentClient>}
  */
-async function connectReal ({ link, dir, sub, loadLink }) {
+async function connectReal ({ link, dir, kind, sub, loadLink }) {
   // EL ACTA DE CONFIANZA DE ESTE AGENTE, leída del disco en cada saludo: la mantiene al día su
   // lado de agente (cada 5 min y con los avisos de la bóveda). Sin ella el cliente le pedía el
   // acta a la bóveda en cada conexión, y la ventana esperaba 4-17 s a pedir la clave de otra
@@ -96,7 +96,7 @@ async function connectReal ({ link, dir, sub, loadLink }) {
     const l = loadLink?.() || link
     return l?.actaTrusted === true && l.acta ? /** @type {object} */ (l.acta) : null
   }
-  const rc = new RemoteAgentClient(clientLink(link, { dir }), { agentPubkey: sub, trustedActa })
+  const rc = new RemoteAgentClient(clientLink(link, { dir }), { agentPubkey: sub, trustedActa, kind })
   await rc.connect()
   return rc
 }
@@ -191,7 +191,7 @@ export function makeFar ({ dir, loadLink, kind, discover = discoverReal, connect
   async function readOne (m) {
     const t0 = Date.now()
     try {
-      if (!m.rc) m.rc = await connect({ link: link(), dir, sub: m.sub, loadLink })
+      if (!m.rc) m.rc = await connect({ link: link(), dir, kind, sub: m.sub, loadLink })
       let r = await ask(m.rc, { type: 'list' }, 'consoles')
       if (r.type === 'fail' && r.code === 'locked' && codes.has(m.sub)) {
         const u = await ask(m.rc, { type: 'unlock', code: codes.get(m.sub) }, 'unlocked')
@@ -340,7 +340,7 @@ export function makeFar ({ dir, loadLink, kind, discover = discoverReal, connect
     let conn
     try {
       m = await resolve(ref)
-      rc = conn = await connect({ link: link(), dir, sub: m.sub, loadLink })
+      rc = conn = await connect({ link: link(), dir, kind, sub: m.sub, loadLink })
     } catch (e) {
       session.send({ type: 'fail', code: /** @type {Thrown} */ (e).code || 'unreachable', message: /** @type {Thrown} */ (e).message })
       return

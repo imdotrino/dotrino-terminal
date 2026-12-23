@@ -48,6 +48,7 @@ import { createRequire } from 'node:module'
 import { startRemoteAgent } from '@dotrino/remote-agent/agent'
 import { serveVaultRequest } from '@dotrino/remote-agent/own-profile'
 import { makeInbox, makeReplies, listStore, consoleChat, namedChat, consoleOfChat, readForSend, replyLine, ENTER_DELAY_MS } from './own.js'
+import { openLink } from '@dotrino/remote-agent/link'
 import { dataDir, loadLink, LABEL } from './link.js'
 import { listTransports, netReport } from '@dotrino/proxy-client'
 import { shortId } from './far.js'
@@ -506,6 +507,9 @@ export async function startAgent (opts = {}) {
   }
   const startRemote = () => startRemoteAgent({
     label: LABEL,
+    // Con Dotrino Identity esta computadora es un solo aparato para varias apps: lo que se le escriba
+    // sin decir para cuál es de la terminal, como siempre.
+    name: 'Terminal', ownInbox: true,
     // Solo quien tenga `terminal` en el acta abre consolas (auditoría del 2026-11-16): con `sign`
     // bastaba, y cualquier aparato de la cuenta —un bot, un navegador prestado— abría una shell.
     needs: ['terminal'],
@@ -552,6 +556,8 @@ export async function startAgent (opts = {}) {
     // Al aparecer se enciende la parte remota SIN reiniciar, así las consolas abiertas siguen.
     // Si arrancar falla se sigue mirando: con `link --own`, el enlace aparece un momento antes de
     // que la orden suelte la bóveda, y abrirla en ese instante choca con su candado.
+    // Con Dotrino Identity en esta computadora el enlace aparece solo, en cuanto el dueño lo deja.
+    openLink(dir, { app: LABEL, waitMs: Infinity }).catch((e) => opts.onLinkError?.(e))
     let trying = false
     const timer = watcher = setInterval(() => {
       if (trying || !loadLink(dir)) return

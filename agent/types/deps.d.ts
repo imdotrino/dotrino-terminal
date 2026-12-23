@@ -27,6 +27,10 @@ declare module '@dotrino/remote-agent/link' {
     onChallenge?: (c: { deviceId: string, code: string }) => void
     timeoutMs?: number
   }): Promise<DotrinoDeviceLink>
+  /** El enlace guardado o, con Dotrino Identity en esta computadora, el de su cuenta. */
+  export function openLink (dir: string, o: { app: string, waitMs?: number, onWaiting?: () => void }): Promise<DotrinoDeviceLink | null>
+  /** Enlaza preguntando en la terminal, si hace falta. */
+  export function enrollInteractive (o: { dir: string, label: string }): Promise<DotrinoDeviceLink>
   /** El enlace como lo esperan `RemoteAgentClient` y `ContentClient`. */
   export function clientLink (link: DotrinoDeviceLink, opts?: { dir?: string }): { id: object, cert: object, iss: string, proxy: string }
 }
@@ -44,7 +48,7 @@ declare module '@dotrino/remote-agent/instances' {
 
 declare module '@dotrino/remote-agent/client' {
   export class RemoteAgentClient {
-    constructor (link: object, opts: { agentPubkey: string, proxyUrl?: string, trustedActa?: () => object | null })
+    constructor (link: object, opts: { agentPubkey: string, kind?: string, proxyUrl?: string, trustedActa?: () => object | null })
     key: CryptoKey | null
     on (ev: 'message', cb: (payload: any) => void): () => void
     on (ev: 'error', cb: (err: Error & { code?: string }) => void): () => void
@@ -62,7 +66,7 @@ declare module '@dotrino/remote-agent/discover' {
   export function probeAgents (
     client: { on: Function, sendByPubkey: Function },
     subs: string[],
-    opts?: { timeoutMs?: number },
+    opts?: { timeoutMs?: number, kind?: string },
   ): Promise<Map<string, { kind: string | null }>>
 }
 
@@ -107,6 +111,9 @@ declare module '@dotrino/remote-agent/agent' {
     proxyUrl?: string
     quiet?: boolean
     label?: string
+    /** Con Dotrino Identity: cómo se llama su chat, y si recibe lo que no dice para qué app es. */
+    name?: string
+    ownInbox?: boolean
     sessionTtlMs?: number
     onRevoked?: () => void
     onSession?: (session: AgentSession) => void

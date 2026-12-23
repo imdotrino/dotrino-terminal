@@ -1462,7 +1462,7 @@ function makeSessionHost ({ tabsEl, termsEl, hint, link }) {
    */
   async function connectPane (s, p, consoleId) {
     /** @type {import('./types').Agent} */
-    const agent = p.agent = link.mode === 'demo' ? new DemoAgentClient() : new AgentClient(link, { agentPubkey: s.pub })
+    const agent = p.agent = link.mode === 'demo' ? new DemoAgentClient() : new AgentClient(link, { agentPubkey: s.pub, kind: AGENT_KIND })
     agent.askCode = ({ wrong }) => askMachineCode(s.alias, wrong)
     agent.onError = (e) => { s.status = errorText(e); setTabState(s, 'err'); if (active === s) hint.textContent = errorText(e) }
     // La máquina se reinició (sus sesiones viven en memoria) y el pilar ya volvió a saludar:
@@ -1622,7 +1622,7 @@ function terminalScreen (link) {
     }
     const update = async () => {
       if (!_probeClient) return
-      const found = await probeAgents(_probeClient, members.map((m) => m.sub))
+      const found = await probeAgents(_probeClient, members.map((m) => m.sub), { kind: AGENT_KIND })
       for (const m of members) {
         if (found.get(m.sub)?.kind !== AGENT_KIND || seen.has(m.sub)) continue
         const deviceId = await keyLabel(m.sub)
